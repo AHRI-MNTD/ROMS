@@ -1594,7 +1594,7 @@ export default function CheckInPage() {
         )}
       </div>
 
-      <CheckInReferenceTable />
+      <CheckInReferenceTable isSticky={true} height="calc(100vh - 140px)" />
     </div>
   );
 }

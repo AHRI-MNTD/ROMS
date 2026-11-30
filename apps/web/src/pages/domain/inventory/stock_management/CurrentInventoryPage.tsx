@@ -359,8 +359,6 @@ export default function CurrentInventoryPage() {
     });
   };
 
-  const [page, setPage] = React.useState(1);
-  const pageSize = 15;
   const [isSyncing, setIsSyncing] = React.useState(false);
   const [isExportHovered, setIsExportHovered] = React.useState(false);
   const [isSyncHovered, setIsSyncHovered] = React.useState(false);
@@ -477,8 +475,7 @@ export default function CurrentInventoryPage() {
 
   const normalizedSearch = searchTerm.trim().toLowerCase();
   const { data, isLoading, error, isFetching } = useInventoryData({
-    page,
-    pageSize,
+    all: true,
     search: normalizedSearch,
     category: categoryFilter,
     project: projectFilter,
@@ -538,19 +535,7 @@ export default function CurrentInventoryPage() {
   const lowStockCount = analyticsData?.summary.lowStockItems ?? 0;
   const outOfStockCount = analyticsData?.summary.outOfStockItems ?? 0;
   const totalStock = analyticsData?.summary.totalQuantity ?? 0;
-
-  const displayTotal = data?.total ?? 0;
-  const totalPages = Math.max(1, Math.ceil(displayTotal / pageSize));
-
-  React.useEffect(() => {
-    if (!isLoading && !isFetching && page > totalPages && totalPages > 0) {
-      setPage(totalPages);
-    }
-  }, [isLoading, isFetching, page, totalPages]);
-
-  React.useEffect(() => {
-    setPage(1);
-  }, [searchTerm, categoryFilter, projectFilter, stockFilter]);
+  const displayTotal = filteredRows.length;
 
   const handleExportCSV = async () => {
     if (!isSuperAdmin) return;
@@ -623,6 +608,7 @@ export default function CurrentInventoryPage() {
     background: "var(--inventory-card-bg)",
     boxShadow: "0 4px 16px rgba(37, 147, 153, 0.50)",
     transition: "all 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
+    flexShrink: 0,
   };
 
   const toolbarButtonStyle: React.CSSProperties = {
@@ -649,10 +635,11 @@ export default function CurrentInventoryPage() {
   };
 
   return (
-    <div style={{ display: "grid", gap: 16 }}>
+    <div style={{ display: "flex", flexDirection: "column", height: "calc(100vh - 140px)", minHeight: 450, gap: 12 }}>
       {feedback && (
         <div
           style={{
+            flexShrink: 0,
             padding: 10,
             borderRadius: "var(--radius-sm)",
             fontSize: "var(--fs-xs)",
@@ -688,6 +675,10 @@ export default function CurrentInventoryPage() {
             <div style={{ padding: "2px 4px", display: "inline-flex", alignItems: "center", gap: 4 }}>
               <span style={{ fontSize: "9px", color: "var(--color-text-muted)", textTransform: "uppercase", letterSpacing: "0.02em", fontWeight: 600 }}>Total Stock</span>
               <span style={{ fontFamily: "var(--font-body)", fontSize: 13, color: "var(--color-text)", fontWeight: 800 }}>{totalStock}</span>
+            </div>
+            <div style={{ padding: "2px 4px", display: "inline-flex", alignItems: "center", gap: 4 }}>
+              <span style={{ fontSize: "9px", color: "var(--color-text-muted)", textTransform: "uppercase", letterSpacing: "0.02em", fontWeight: 600 }}>Items</span>
+              <span style={{ fontFamily: "var(--font-body)", fontSize: 13, color: "var(--color-primary)", fontWeight: 800 }}>{filteredRows.length}</span>
             </div>
 
             {isSuperAdmin && (
@@ -788,43 +779,66 @@ export default function CurrentInventoryPage() {
       )}
 
       {!isLoading && !error && data && (
-        <>
-          <div style={{ border: "1px solid var(--color-divider)", background: "var(--color-surface-2)", overflow: "hidden", borderRadius: 8 }}>
-            <div className="table-responsive-container">
-              <table style={{ width: "100%", minWidth: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
-                <colgroup>
-                  <col style={{ width: isSuperAdmin ? "12%" : "14%" }} />
-                  <col style={{ width: isSuperAdmin ? "23%" : "29%" }} />
-                  <col style={{ width: isSuperAdmin ? "11%" : "11%" }} />
-                  <col style={{ width: isSuperAdmin ? "6%" : "6%" }} />
-                  <col style={{ width: "6%" }} />
-                  <col style={{ width: "6%" }} />
-                  <col style={{ width: "6%" }} />
-                  <col style={{ width: "7%" }} />
-                  <col style={{ width: isSuperAdmin ? "11%" : "11%" }} />
-                  {isSuperAdmin && <col style={{ width: "8%" }} />}
-                </colgroup>
-                <thead>
-                  <tr style={{ borderBottom: "1px solid var(--color-divider)" }}>
-                    {(() => {
-                      const thStyle: React.CSSProperties = { padding: "6px 8px", textAlign: "left", fontSize: "10.5px", color: "var(--color-text-faint)", textTransform: "uppercase", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
-                      return (
-                        <>
-                          <th style={thStyle} title="Code_No">Code</th>
-                          <th style={thStyle} title="Item_Description">Description</th>
-                          <th style={thStyle} title="Category">Category</th>
-                          <th style={thStyle} title="Unit">Unit</th>
-                          <th style={thStyle} title="Check-in total">In</th>
-                          <th style={thStyle} title="Check-out total">Out</th>
-                          <th style={thStyle} title="Balance">Bal</th>
-                          <th style={thStyle} title="% Balance">% Bal</th>
-                          <th style={thStyle} title="Status">Status</th>
-                          {isSuperAdmin && <th style={{ ...thStyle, textAlign: "center" }} title="Actions">Actions</th>}
-                        </>
-                      );
-                    })()}
-                  </tr>
-                </thead>
+        <div
+          className="table-responsive-container"
+          style={{
+            flex: 1,
+            minHeight: 0,
+            border: "1px solid var(--color-divider)",
+            background: "var(--color-surface-2)",
+            overflowY: "auto",
+            overflowX: "auto",
+            borderRadius: 8,
+          }}
+        >
+          <table style={{ width: "100%", minWidth: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
+            <colgroup>
+              <col style={{ width: isSuperAdmin ? "12%" : "14%" }} />
+              <col style={{ width: isSuperAdmin ? "23%" : "29%" }} />
+              <col style={{ width: isSuperAdmin ? "11%" : "11%" }} />
+              <col style={{ width: isSuperAdmin ? "6%" : "6%" }} />
+              <col style={{ width: "6%" }} />
+              <col style={{ width: "6%" }} />
+              <col style={{ width: "6%" }} />
+              <col style={{ width: "7%" }} />
+              <col style={{ width: isSuperAdmin ? "11%" : "11%" }} />
+              {isSuperAdmin && <col style={{ width: "8%" }} />}
+            </colgroup>
+            <thead>
+              <tr style={{ position: "sticky", top: 0, zIndex: 3, background: "var(--color-surface-2)" }}>
+                {(() => {
+                  const thStyle: React.CSSProperties = {
+                    position: "sticky",
+                    top: 0,
+                    zIndex: 3,
+                    background: "var(--color-surface-2)",
+                    padding: "6px 8px",
+                    textAlign: "left",
+                    fontSize: "10.5px",
+                    color: "var(--color-text-faint)",
+                    textTransform: "uppercase",
+                    whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    boxShadow: "0 1px 0 var(--color-divider)",
+                  };
+                  return (
+                    <>
+                      <th style={thStyle} title="Code_No">Code</th>
+                      <th style={thStyle} title="Item_Description">Description</th>
+                      <th style={thStyle} title="Category">Category</th>
+                      <th style={thStyle} title="Unit">Unit</th>
+                      <th style={thStyle} title="Check-in total">In</th>
+                      <th style={thStyle} title="Check-out total">Out</th>
+                      <th style={thStyle} title="Balance">Bal</th>
+                      <th style={thStyle} title="% Balance">% Bal</th>
+                      <th style={thStyle} title="Status">Status</th>
+                      {isSuperAdmin && <th style={{ ...thStyle, textAlign: "center" }} title="Actions">Actions</th>}
+                    </>
+                  );
+                })()}
+              </tr>
+            </thead>
                 <tbody>
                   {filteredRows.map((row, index) => {
                     const rowId = String(row.id || row.sku || index);
@@ -954,48 +968,6 @@ export default function CurrentInventoryPage() {
                 </tbody>
               </table>
             </div>
-          </div>
-
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginTop: 12 }}>
-            <div style={{ fontSize: "var(--fs-xs)", color: "var(--color-text-muted)" }}>
-              Page {page} of {totalPages}
-            </div>
-            <div style={{ display: "flex", gap: 8 }}>
-              <button
-                type="button"
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                disabled={page <= 1}
-                style={{
-                  border: "1px solid var(--color-divider)",
-                  background: page <= 1 ? "var(--color-surface-2)" : "var(--color-surface)",
-                  color: "var(--color-text)",
-                  borderRadius: 8,
-                  padding: "6px 12px",
-                  fontSize: "var(--fs-xs)",
-                  cursor: page <= 1 ? "not-allowed" : "pointer"
-                }}
-              >
-                Previous
-              </button>
-              <button
-                type="button"
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                disabled={page >= totalPages}
-                style={{
-                  border: "1px solid var(--color-divider)",
-                  background: page >= totalPages ? "var(--color-surface-2)" : "var(--color-surface)",
-                  color: "var(--color-text)",
-                  borderRadius: 8,
-                  padding: "6px 12px",
-                  fontSize: "var(--fs-xs)",
-                  cursor: page >= totalPages ? "not-allowed" : "pointer"
-                }}
-              >
-                Next
-              </button>
-            </div>
-          </div>
-        </>
       )}
 
       {!isLoading && !error && (!data || displayTotal === 0) && (

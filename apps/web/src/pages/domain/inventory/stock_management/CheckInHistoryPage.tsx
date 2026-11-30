@@ -3,10 +3,11 @@ import { CheckInReferenceTable } from "./CheckInReferenceTable";
 
 export default function CheckInHistoryPage() {
   return (
-    <div style={{ display: "grid", gap: 16 }}>
-      {/* Header Banner */}
+    <div style={{ display: "flex", flexDirection: "column", height: "calc(100vh - 140px)", minHeight: 450, gap: 12 }}>
+      {/* Header Banner - Static at top */}
       <div
         style={{
+          flexShrink: 0,
           padding: 18,
           borderRadius: "var(--radius)",
           border: "1px solid var(--color-primary-highlight)",
@@ -48,8 +49,10 @@ export default function CheckInHistoryPage() {
         </div>
       </div>
 
-      {/* Shared Check-In Reference Table */}
-      <CheckInReferenceTable />
+      {/* Shared Check-In Reference Table - Fits remaining screen height, scrollable data, no pagination */}
+      <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+        <CheckInReferenceTable isSticky={false} height="100%" />
+      </div>
     </div>
   );
 }

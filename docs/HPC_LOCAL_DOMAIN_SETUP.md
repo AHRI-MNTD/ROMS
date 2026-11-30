@@ -9,7 +9,7 @@ This document provides complete instructions for configuring custom local domain
 To allow all workstations on the HPC intranet to access ROMS via `http://roms.hpc.local`, use one of the following methods:
 
 ### Method A: HPC Intranet DNS Server (Recommended for All Users)
-Ask your HPC Systems Administrator / Network Engineer to add an **A Record** or **CNAME** in the internal DNS server (BIND9, Windows Server AD DNS, Infoblox, or Pi-hole):
+HPC Systems Administrator / Network Engineer should add an **A Record** or **CNAME** in the internal DNS server (BIND9, Windows Server AD DNS, Infoblox, or Pi-hole):
 
 | Record Type | Host / Name | Target / IP Address | Description |
 |---|---|---|---|

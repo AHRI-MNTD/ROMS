@@ -2,12 +2,17 @@ import React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "../../../../api/client";
 
-export function CheckOutReferenceTable() {
+export interface CheckOutReferenceTableProps {
+  height?: string | number;
+  isSticky?: boolean;
+}
+
+export function CheckOutReferenceTable({ height, isSticky = false }: CheckOutReferenceTableProps = {}) {
   const { data: checkOutMovementsData, isLoading } = useQuery({
     queryKey: ["inventory-checkout-movements"],
     queryFn: async () => {
       const resp = await apiClient.get("/domains/inventory/movements", {
-        params: { type: "CHECK_OUT", limit: 50 },
+        params: { type: "CHECK_OUT", all: "true" },
       });
       return resp.data as { data: any[]; total: number };
     },
@@ -17,8 +22,6 @@ export function CheckOutReferenceTable() {
   const [categoryFilter, setCategoryFilter] = React.useState("all");
   const [projectFilter, setProjectFilter] = React.useState("all");
   const [sortBy, setSortBy] = React.useState("date-desc");
-  const [historyPage, setHistoryPage] = React.useState(1);
-  const historyPageSize = 15;
 
   const historyCategories = React.useMemo(() => {
     if (!checkOutMovementsData?.data) return [];
@@ -117,26 +120,28 @@ export function CheckOutReferenceTable() {
     return result;
   }, [checkOutMovementsData, searchQuery, categoryFilter, projectFilter, sortBy]);
 
-  const historyTotalPages = Math.max(1, Math.ceil(filteredAndSortedMovements.length / historyPageSize));
-  const historyPagedRows = filteredAndSortedMovements.slice(
-    (historyPage - 1) * historyPageSize,
-    historyPage * historyPageSize
-  );
-
-  React.useEffect(() => {
-    setHistoryPage(1);
-  }, [searchQuery, categoryFilter, projectFilter, sortBy]);
-
-  React.useEffect(() => {
-    if (historyPage > historyTotalPages && historyTotalPages > 0) {
-      setHistoryPage(historyTotalPages);
-    }
-  }, [historyPage, historyTotalPages]);
-
   return (
-    <div style={{ display: "grid", gap: 12 }}>
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        height: height ?? (isSticky ? "calc(100vh - 140px)" : "100%"),
+        minHeight: 400,
+        flex: 1,
+        position: isSticky ? "sticky" : undefined,
+        top: isSticky ? 8 : undefined,
+        zIndex: isSticky ? 5 : undefined,
+        background: isSticky ? "var(--color-bg, #ffffff)" : undefined,
+        borderRadius: isSticky ? 12 : undefined,
+        boxShadow: isSticky ? "0 4px 16px rgba(0, 0, 0, 0.08)" : undefined,
+      }}
+    >
       <div
         style={{
+          display: "flex",
+          flexDirection: "column",
+          flex: 1,
+          minHeight: 0,
           padding: 12,
           border: "1px solid var(--color-border)",
           borderRadius: 12,
@@ -145,6 +150,7 @@ export function CheckOutReferenceTable() {
       >
         <div
           style={{
+            flexShrink: 0,
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
@@ -153,8 +159,13 @@ export function CheckOutReferenceTable() {
             gap: 8,
           }}
         >
-          <div style={{ fontSize: "12px", fontWeight: 700, color: "var(--color-text)" }}>
-            Check-Out History
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <div style={{ fontSize: "12px", fontWeight: 700, color: "var(--color-text)" }}>
+              Check-Out History
+            </div>
+            <span style={{ fontSize: "11px", color: "var(--color-text-muted)", fontWeight: 500 }}>
+              ({filteredAndSortedMovements.length} total entries)
+            </span>
           </div>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
             <input
@@ -244,9 +255,12 @@ export function CheckOutReferenceTable() {
         <div
           className="table-responsive-container"
           style={{
+            flex: 1,
+            minHeight: 0,
             border: "1px solid var(--color-divider)",
             background: "var(--color-surface-2)",
-            overflow: "hidden",
+            overflowY: "auto",
+            overflowX: "auto",
             borderRadius: 8,
           }}
         >
@@ -265,9 +279,13 @@ export function CheckOutReferenceTable() {
               <col style={{ width: "14%" }} />
             </colgroup>
             <thead>
-              <tr style={{ borderBottom: "1px solid var(--color-divider)" }}>
+              <tr style={{ position: "sticky", top: 0, zIndex: 3, background: "var(--color-surface-2)" }}>
                 {(() => {
                   const thStyle: React.CSSProperties = {
+                    position: "sticky",
+                    top: 0,
+                    zIndex: 3,
+                    background: "var(--color-surface-2)",
                     padding: "6px 8px",
                     textAlign: "left",
                     fontSize: "10px",
@@ -276,6 +294,7 @@ export function CheckOutReferenceTable() {
                     whiteSpace: "nowrap",
                     overflow: "hidden",
                     textOverflow: "ellipsis",
+                    boxShadow: "0 1px 0 var(--color-divider)",
                   };
                   return (
                     <>
@@ -324,14 +343,14 @@ export function CheckOutReferenceTable() {
                     Loading check-out history...
                   </td>
                 </tr>
-              ) : historyPagedRows.length === 0 ? (
+              ) : filteredAndSortedMovements.length === 0 ? (
                 <tr>
                   <td colSpan={11} style={{ padding: "10px", fontSize: "10px", color: "var(--color-text-muted)" }}>
                     No check-out history records available.
                   </td>
                 </tr>
               ) : (
-                historyPagedRows.map((row) => {
+                filteredAndSortedMovements.map((row) => {
                   const cellStyle: React.CSSProperties = {
                     padding: "6px 8px",
                     fontSize: "10px",
@@ -389,47 +408,6 @@ export function CheckOutReferenceTable() {
               )}
             </tbody>
           </table>
-        </div>
-      </div>
-
-      {/* History pagination — outside panel, bottom of page */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginTop: 12 }}>
-        <div style={{ fontSize: "var(--fs-xs)", color: "var(--color-text-muted)" }}>
-          Page {historyPage} of {historyTotalPages}
-        </div>
-        <div style={{ display: "flex", gap: 8 }}>
-          <button
-            type="button"
-            onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
-            disabled={historyPage <= 1}
-            style={{
-              border: "1px solid var(--color-divider)",
-              background: historyPage <= 1 ? "var(--color-surface-2)" : "var(--color-surface)",
-              color: "var(--color-text)",
-              borderRadius: 8,
-              padding: "6px 12px",
-              fontSize: "var(--fs-xs)",
-              cursor: historyPage <= 1 ? "not-allowed" : "pointer",
-            }}
-          >
-            Previous
-          </button>
-          <button
-            type="button"
-            onClick={() => setHistoryPage((p) => Math.min(historyTotalPages, p + 1))}
-            disabled={historyPage >= historyTotalPages}
-            style={{
-              border: "1px solid var(--color-divider)",
-              background: historyPage >= historyTotalPages ? "var(--color-surface-2)" : "var(--color-surface)",
-              color: "var(--color-text)",
-              borderRadius: 8,
-              padding: "6px 12px",
-              fontSize: "var(--fs-xs)",
-              cursor: historyPage >= historyTotalPages ? "not-allowed" : "pointer",
-            }}
-          >
-            Next
-          </button>
         </div>
       </div>
     </div>

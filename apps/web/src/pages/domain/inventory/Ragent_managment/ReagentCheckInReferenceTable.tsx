@@ -8,7 +8,7 @@ export function ReagentCheckInReferenceTable() {
     queryKey: ["reagent-checkin-movements"],
     queryFn: async () => {
       const resp = await apiClient.get("/domains/reagent-inventory/movements", {
-        params: { type: "CHECK_IN", limit: 100 },
+        params: { type: "CHECK_IN", all: "true" },
       });
       return resp.data as { data: any[]; total: number };
     },

@@ -792,7 +792,7 @@ export default function CheckOutPage({ mode, labelOverrides }: CheckOutPageProps
         )}
       </div>
 
-      <CheckOutReferenceTable />
+      <CheckOutReferenceTable isSticky={true} height="calc(100vh - 140px)" />
     </div>
   );
 }

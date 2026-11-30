@@ -1967,16 +1967,63 @@ router.post("/google-sheets/sync", requireAuth, requireRole(Role.ADMIN, Role.RES
 
 export function getApproverForProjectFallback(project?: string | null): string {
   if (!project) return "Assalif Demissew";
-  const p = project.toUpperCase();
-  if (p.includes("TES")) return "Alemayehu Godana, Migbaru Kefallew, Wakweya Chali";
-  if (p.includes("VECTOR")) return "Assalif Demissew";
-  if (p.includes("PARASITE") || p.includes("PARACITE")) return "Migbaru Kefallew, Alemayehu Godana";
-  if (p.includes("HAMMS")) return "Assalif Demissew";
-  if (p.includes("ANOSTEP")) return "Assalif Demissew";
-  if (p.includes("PVSTATEM") || p.includes("PVSERO")) return "Tilahun Ketema, Tadele Emiru";
-  if (p.includes("CDC")) return "Assalif Demissew";
-  if (p.includes("GOV")) return "Assalif Demissew, Tegbar Getahun, Tadele Emiru";
-  if (p.includes("DRIVAX")) return "Wakweya Chali";
+  const p = project.toUpperCase().trim();
+
+  // 1. HAMMS(common) = either Alemayehu Godana or Assalif Demissew
+  if (p.includes("COMMON")) {
+    return "Alemayehu Godana, Assalif Demissew";
+  }
+
+  // 2. HAMMS(vector) = Assalif Demissew
+  if (p.includes("VECTOR")) {
+    return "Assalif Demissew";
+  }
+
+  // 3. HAMMS(paracite) / HAMMS(parasite) = Alemayehu Godana
+  if (p.includes("PARASITE") || p.includes("PARACITE")) {
+    return "Alemayehu Godana";
+  }
+
+  // 4. TMDA = Migbaru
+  if (p.includes("TMDA")) {
+    return "Migbaru Kefallew";
+  }
+
+  // 5. TES = Alemayehu Godana, Migbaru Kefallew, Wakweya Chali
+  if (p.includes("TES")) {
+    return "Alemayehu Godana, Migbaru Kefallew, Wakweya Chali";
+  }
+
+  // 6. AnoSTEP = Assalif Demissew
+  if (p.includes("ANOSTEP")) {
+    return "Assalif Demissew";
+  }
+
+  // 7. PvSTATEM / PvSero = Tilahun Ketema, Tadele Emiru
+  if (p.includes("PVSTATEM") || p.includes("PVSERO")) {
+    return "Tilahun Ketema, Tadele Emiru";
+  }
+
+  // 8. CDC = Assalif Demissew
+  if (p.includes("CDC")) {
+    return "Assalif Demissew";
+  }
+
+  // 9. Gov't = Assalif Demissew, Tegbar Getahun, Tadele Emiru
+  if (p.includes("GOV")) {
+    return "Assalif Demissew, Tegbar Getahun, Tadele Emiru";
+  }
+
+  // 10. DRIVAX = Wakweya Chali
+  if (p.includes("DRIVAX")) {
+    return "Wakweya Chali";
+  }
+
+  // General HAMMS fallback
+  if (p.includes("HAMMS")) {
+    return "Alemayehu Godana, Assalif Demissew";
+  }
+
   return "Assalif Demissew";
 }
 

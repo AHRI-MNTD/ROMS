@@ -62,6 +62,44 @@ function parseCleanDate(val: unknown): Date {
   return new Date();
 }
 
+function normalizeProject(raw: unknown): string {
+  if (!raw) return "MNTD";
+  const str = String(raw).trim();
+  if (!str) return "MNTD";
+
+  const lower = str.toLowerCase();
+
+  // HAMMS sub-classifications
+  if (lower.includes("hamms") && (lower.includes("parasite") || lower.includes("paracite"))) {
+    return "HAMMS (Parasite)";
+  }
+  if (lower.includes("hamms") && lower.includes("vector")) {
+    return "HAMMS (Vector)";
+  }
+  if (lower.includes("hamms") && lower.includes("common")) {
+    return "HAMMS (Common)";
+  }
+  if (lower.includes("parasite") || lower.includes("paracite")) {
+    return "HAMMS (Parasite)";
+  }
+
+  if (lower.includes("anostep")) return "AnoSTEP";
+  if (lower.includes("drivax")) return "DRIVAX";
+  if (lower.includes("pvstatem")) return "PvSTATEM";
+  if (lower === "gevernment" || lower === "government" || lower === "gov't" || lower === "govt") return "Gov't";
+  if (lower.includes("cdc")) return "CDC";
+  if (lower === "optivivax") return "OptiVivax";
+  if (lower === "tes2021") return "TES2021";
+  if (lower === "tes2023") return "TES2023";
+  if (lower === "tmda" || lower.includes("tmda")) return "TMDA";
+  if (lower === "urbanmalaria") return "UrbanMalaria";
+  if (lower === "stephbio") return "StephBio";
+  if (lower === "stephcolonoy" || lower === "stephcolony") return "StephColonoy";
+  if (lower === "hamms") return "HAMMS (Common)";
+
+  return str;
+}
+
 export interface SyncMovementPayload {
   id?: string;
   stockItemSku: string;
@@ -514,7 +552,8 @@ export class GoogleSheetsSyncService {
 
           const dateStr = row[8]?.trim();
           const occurredAt = parseCleanDate(dateStr);
-          const projectFor = row[7]?.trim() || "MNTD";
+          const rawProject = row[7]?.trim() || "MNTD";
+          const projectFor = normalizeProject(rawProject);
           const rowRemark = row[10]?.trim() || "Synced from Google Sheets Check-in";
           const syncIdTag = `[GSHEET_ROW:Check-in:${i}:${sku}:${quantity}:${dateStr || ""}]`;
 
@@ -582,7 +621,8 @@ export class GoogleSheetsSyncService {
           const dateStr = row[7]?.trim();
           const occurredAt = parseCleanDate(dateStr);
           const requestedBy = row[8]?.trim() || "Google Sheets Sync";
-          const projectFor = row[9]?.trim() || "MNTD";
+          const rawProject = row[9]?.trim() || "MNTD";
+          const projectFor = normalizeProject(rawProject);
           const rowRemark = row[10]?.trim() || "Synced from Google Sheets Check-out";
           const syncIdTag = `[GSHEET_ROW:Check-out:${i}:${sku}:${quantity}:${dateStr || ""}]`;
 
@@ -620,7 +660,7 @@ export class GoogleSheetsSyncService {
       try {
         const masterTabs = [
           { tab: "Category", field: "category" },
-          { tab: "Unit of Measure (UOM)", field: "unit" },
+          { tab: "Unit of Measure (UoM)", field: "unit" },
           { tab: "Project", field: "project" },
           { tab: "Staff", field: "staff" },
         ];

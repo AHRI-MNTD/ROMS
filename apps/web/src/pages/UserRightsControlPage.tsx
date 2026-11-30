@@ -662,7 +662,7 @@ export default function UserRightsControlPage() {
                   Security Administration Matrix
                 </span>
               </div>
-              <p style={{ fontSize: "12px", color: "var(--color-text-muted)", margin: 0, maxWidth: 840, lineHeight: 1.45 }}>
+              <p style={{ fontSize: "12px", color: "var(--color-text-muted)", margin: 0, lineHeight: 1.45 }}>
                 Granular institutional governance matrix for ROMS modules. Click any personnel record to inspect, calibrate, or grant domain-specific operational privileges.
               </p>
             </div>
@@ -841,509 +841,482 @@ export default function UserRightsControlPage() {
           )}
         </div>
 
-      {statusMessage && (
-        <div style={{
-          flexShrink: 0, marginBottom: 12, padding: "9px 14px", borderRadius: 12,
-          background: isDarkMode ? "rgba(16, 185, 129, 0.15)" : "#ecfdf5",
-          border: isDarkMode ? "1px solid rgba(16, 185, 129, 0.35)" : "1px solid #86efac",
-          color: isDarkMode ? "#34d399" : "#166534",
-          fontSize: "12px", fontWeight: 600,
-          display: "flex", alignItems: "center", justifyContent: "space-between"
-        }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span>✓</span>
-            <span>{statusMessage}</span>
-          </div>
-          <button
-            onClick={() => setStatusMessage(null)}
-            style={{ background: "none", border: "none", cursor: "pointer", color: "inherit", fontWeight: 700, fontSize: 13, padding: "0 4px" }}
-          >
-            ×
-          </button>
-        </div>
-      )}
-
-      {isLoading && (
-        <div style={{ padding: "48px 20px", textAlign: "center", color: "var(--color-text-muted)", fontSize: "var(--fs-sm)" }}>
-          <div style={{ fontSize: 28, marginBottom: 10 }}>⏳</div>
-          Loading approved employees…
-        </div>
-      )}
-
-      {isError && (
-        <div style={{
-          padding: "20px", borderRadius: 14,
-          background: isDarkMode ? "rgba(239, 68, 68, 0.15)" : "rgba(239,68,68,0.06)",
-          border: isDarkMode ? "1px solid rgba(239, 68, 68, 0.35)" : "1px solid rgba(239,68,68,0.18)",
-          color: isDarkMode ? "#f87171" : "#991b1b",
-          fontSize: "var(--fs-sm)", fontWeight: 600, marginBottom: 16
-        }}>
-          ⚠️ Failed to load employees. Please check your connection and try again.
-        </div>
-      )}
-
-      {!isLoading && !isError && (
-        // Three view states: matrix list → rights editor → review & confirm
-        reviewOpen && activeUser && draftPermissions ? (
-          /* ── REVIEW PAGE ─────────────────────────────────────────────── */
-          <div style={{ ...surfaceStyle, padding: "22px 26px", flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflowY: "auto", borderRadius: 16 }}>
-
-            {/* ⚠️ Caution Security Verification Banner */}
-            <div style={{
-              display: "flex", alignItems: "flex-start", gap: 14,
-              padding: "14px 18px", borderRadius: 14, marginBottom: 18,
-              background: isDarkMode
-                ? "linear-gradient(135deg, rgba(245, 158, 11, 0.18), rgba(180, 83, 9, 0.12))"
-                : "linear-gradient(135deg, rgba(251,191,36,0.14), rgba(245,158,11,0.07))",
-              border: isDarkMode
-                ? "1px solid rgba(245, 158, 11, 0.4)"
-                : "1px solid rgba(245,158,11,0.35)",
-              flexShrink: 0,
-            }}>
-              <span style={{ fontSize: 22, lineHeight: 1, flexShrink: 0, marginTop: 1 }}>⚠️</span>
-              <div>
-                <div style={{
-                  fontSize: 14, fontWeight: 800,
-                  color: isDarkMode ? "#fbbf24" : "#92400e",
-                  lineHeight: 1.35, marginBottom: 4
-                }}>
-                  Security Review: Privilege Grant for {activeUser.displayName}
-                </div>
-                <div style={{
-                  fontSize: 12.5,
-                  color: isDarkMode ? "#fcd34d" : "#a16207",
-                  lineHeight: 1.5
-                }}>
-                  You are about to assign the{" "}
-                  <strong style={{ color: isDarkMode ? "#fef08a" : "#78350f", textDecoration: "underline" }}>
-                    {selectedRole.replace(/_/g, " ")}
-                  </strong>{" "}
-                  role with <strong>{listSelectedRights(draftPermissions).length}</strong> granted privilege{listSelectedRights(draftPermissions).length === 1 ? "" : "s"}. These credentials will take effect immediately upon confirmation.
-                </div>
-              </div>
+        {statusMessage && (
+          <div style={{
+            flexShrink: 0, marginBottom: 12, padding: "9px 14px", borderRadius: 12,
+            background: isDarkMode ? "rgba(16, 185, 129, 0.15)" : "#ecfdf5",
+            border: isDarkMode ? "1px solid rgba(16, 185, 129, 0.35)" : "1px solid #86efac",
+            color: isDarkMode ? "#34d399" : "#166534",
+            fontSize: "12px", fontWeight: 600,
+            display: "flex", alignItems: "center", justifyContent: "space-between"
+          }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span>✓</span>
+              <span>{statusMessage}</span>
             </div>
+            <button
+              onClick={() => setStatusMessage(null)}
+              style={{ background: "none", border: "none", cursor: "pointer", color: "inherit", fontWeight: 700, fontSize: 13, padding: "0 4px" }}
+            >
+              ×
+            </button>
+          </div>
+        )}
 
-            {/* User Target Card in Review */}
-            <div style={{
-              padding: "12px 16px",
-              borderRadius: 12,
-              background: isDarkMode ? "rgba(255, 255, 255, 0.04)" : "rgba(1, 105, 111, 0.04)",
-              border: isDarkMode ? "1px solid rgba(255, 255, 255, 0.08)" : "1px solid rgba(1, 105, 111, 0.12)",
-              marginBottom: 16,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 12,
-              flexWrap: "wrap"
-            }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                {(() => {
-                  const palette = getAvatarPalette(activeUser.displayName);
-                  return (
-                    <div style={{
-                      width: 40, height: 40, borderRadius: "50%",
-                      background: palette.bg, color: palette.text,
-                      border: `1px solid ${palette.border}`,
-                      display: "flex", alignItems: "center", justifyContent: "center",
-                      fontWeight: 800, fontSize: 13
-                    }}>
-                      {getInitials(activeUser.displayName)}
-                    </div>
-                  );
-                })()}
+        {isLoading && (
+          <div style={{ padding: "48px 20px", textAlign: "center", color: "var(--color-text-muted)", fontSize: "var(--fs-sm)" }}>
+            <div style={{ fontSize: 28, marginBottom: 10 }}>⏳</div>
+            Loading approved employees…
+          </div>
+        )}
+
+        {isError && (
+          <div style={{
+            padding: "20px", borderRadius: 14,
+            background: isDarkMode ? "rgba(239, 68, 68, 0.15)" : "rgba(239,68,68,0.06)",
+            border: isDarkMode ? "1px solid rgba(239, 68, 68, 0.35)" : "1px solid rgba(239,68,68,0.18)",
+            color: isDarkMode ? "#f87171" : "#991b1b",
+            fontSize: "var(--fs-sm)", fontWeight: 600, marginBottom: 16
+          }}>
+            ⚠️ Failed to load employees. Please check your connection and try again.
+          </div>
+        )}
+
+        {!isLoading && !isError && (
+          // Three view states: matrix list → rights editor → review & confirm
+          reviewOpen && activeUser && draftPermissions ? (
+            /* ── REVIEW PAGE ─────────────────────────────────────────────── */
+            <div style={{ ...surfaceStyle, padding: "22px 26px", flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflowY: "auto", borderRadius: 16 }}>
+
+              {/* ⚠️ Caution Security Verification Banner */}
+              <div style={{
+                display: "flex", alignItems: "flex-start", gap: 14,
+                padding: "14px 18px", borderRadius: 14, marginBottom: 18,
+                background: isDarkMode
+                  ? "linear-gradient(135deg, rgba(245, 158, 11, 0.18), rgba(180, 83, 9, 0.12))"
+                  : "linear-gradient(135deg, rgba(251,191,36,0.14), rgba(245,158,11,0.07))",
+                border: isDarkMode
+                  ? "1px solid rgba(245, 158, 11, 0.4)"
+                  : "1px solid rgba(245,158,11,0.35)",
+                flexShrink: 0,
+              }}>
+                <span style={{ fontSize: 22, lineHeight: 1, flexShrink: 0, marginTop: 1 }}>⚠️</span>
                 <div>
-                  <div style={{ fontSize: 14, fontWeight: 800, color: "var(--color-text)" }}>
-                    {activeUser.displayName}
+                  <div style={{
+                    fontSize: 14, fontWeight: 800,
+                    color: isDarkMode ? "#fbbf24" : "#92400e",
+                    lineHeight: 1.35, marginBottom: 4
+                  }}>
+                    Security Review: Privilege Grant for {activeUser.displayName}
                   </div>
-                  <div style={{ fontSize: 11.5, color: "var(--color-text-muted)", marginTop: 2 }}>
-                    {activeUser.jobTitle || "Specialist"} · {activeUser.department} · {activeUser.email}
+                  <div style={{
+                    fontSize: 12.5,
+                    color: isDarkMode ? "#fcd34d" : "#a16207",
+                    lineHeight: 1.5
+                  }}>
+                    You are about to assign the{" "}
+                    <strong style={{ color: isDarkMode ? "#fef08a" : "#78350f", textDecoration: "underline" }}>
+                      {selectedRole.replace(/_/g, " ")}
+                    </strong>{" "}
+                    role with <strong>{listSelectedRights(draftPermissions).length}</strong> granted privilege{listSelectedRights(draftPermissions).length === 1 ? "" : "s"}. These credentials will take effect immediately upon confirmation.
                   </div>
                 </div>
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span style={{ fontSize: 11, fontWeight: 700, color: "var(--color-text-muted)" }}>Target Role:</span>
-                <span style={{
-                  fontSize: 11.5, fontWeight: 800,
-                  padding: "3px 10px", borderRadius: 999,
-                  background: "rgba(1, 105, 111, 0.14)", color: "var(--color-primary)",
-                  border: "1px solid rgba(1, 105, 111, 0.3)"
-                }}>
-                  {selectedRole.replace(/_/g, " ")}
-                </span>
-              </div>
-            </div>
 
-            {/* Rights summary — domain + badges on the same row */}
-            <div style={{ marginBottom: 16, flex: 1, minHeight: 0, overflowY: "auto", paddingRight: 4 }}>
-              <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--color-text-muted)", marginBottom: 8 }}>
-                Privileges Grouped By Domain ({selectedRightsByDomain(draftPermissions).length} active modules)
-              </div>
-              {selectedRightsByDomain(draftPermissions).length > 0 ? (
-                <div style={{ display: "grid", gap: 8 }}>
-                  {selectedRightsByDomain(draftPermissions).map(({ domain, rights }) => (
-                    <div key={domain.slug} style={{
-                      display: "flex", alignItems: "center", flexWrap: "wrap",
-                      gap: 10, padding: "10px 14px", borderRadius: 12,
-                      background: isDarkMode ? "rgba(79, 152, 163, 0.10)" : "#ffffff",
-                      border: isDarkMode ? "1px solid rgba(79, 152, 163, 0.25)" : "1px solid rgba(1, 105, 111, 0.14)",
-                      boxShadow: "0 2px 6px rgba(0, 0, 0, 0.02)"
-                    }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 200 }}>
-                        <span style={{ fontSize: 16 }}>{domain.emoji}</span>
-                        <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--color-text)" }}>
-                          {domain.name}
-                        </span>
-                        <span style={{
-                          fontSize: 10, fontWeight: 800,
-                          padding: "1px 6px", borderRadius: 6,
-                          background: "rgba(1, 105, 111, 0.10)",
-                          color: "var(--color-primary)"
-                        }}>
-                          {rights.length}
-                        </span>
+              {/* User Target Card in Review */}
+              <div style={{
+                padding: "12px 16px",
+                borderRadius: 12,
+                background: isDarkMode ? "rgba(255, 255, 255, 0.04)" : "rgba(1, 105, 111, 0.04)",
+                border: isDarkMode ? "1px solid rgba(255, 255, 255, 0.08)" : "1px solid rgba(1, 105, 111, 0.12)",
+                marginBottom: 16,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 12,
+                flexWrap: "wrap"
+              }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                  {(() => {
+                    const palette = getAvatarPalette(activeUser.displayName);
+                    return (
+                      <div style={{
+                        width: 40, height: 40, borderRadius: "50%",
+                        background: palette.bg, color: palette.text,
+                        border: `1px solid ${palette.border}`,
+                        display: "flex", alignItems: "center", justifyContent: "center",
+                        fontWeight: 800, fontSize: 13
+                      }}>
+                        {getInitials(activeUser.displayName)}
                       </div>
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, flex: 1 }}>
-                        {rights.map((right) => (
-                          <span
-                            key={`${domain.slug}-${right}`}
-                            style={{
-                              fontSize: 11,
-                              fontWeight: 600,
-                              padding: "3px 8px",
-                              borderRadius: 6,
-                              background: isDarkMode ? "rgba(79, 152, 163, 0.2)" : "rgba(1, 105, 111, 0.08)",
-                              border: isDarkMode ? "1px solid rgba(79, 152, 163, 0.35)" : "1px solid rgba(1, 105, 111, 0.18)",
-                              color: "var(--color-primary, #01696F)"
-                            }}
-                          >
-                            ✓ {right}
-                          </span>
-                        ))}
-                      </div>
+                    );
+                  })()}
+                  <div>
+                    <div style={{ fontSize: 14, fontWeight: 800, color: "var(--color-text)" }}>
+                      {activeUser.displayName}
                     </div>
-                  ))}
+                    <div style={{ fontSize: 11.5, color: "var(--color-text-muted)", marginTop: 2 }}>
+                      {activeUser.jobTitle || "Specialist"} · {activeUser.department} · {activeUser.email}
+                    </div>
+                  </div>
                 </div>
-              ) : (
-                <div style={{ color: "var(--color-text-muted)", fontSize: "var(--fs-sm)", padding: 20, textAlign: "center" }}>
-                  No rights selected.
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span style={{ fontSize: 11, fontWeight: 700, color: "var(--color-text-muted)" }}>Target Role:</span>
+                  <span style={{
+                    fontSize: 11.5, fontWeight: 800,
+                    padding: "3px 10px", borderRadius: 999,
+                    background: "rgba(1, 105, 111, 0.14)", color: "var(--color-primary)",
+                    border: "1px solid rgba(1, 105, 111, 0.3)"
+                  }}>
+                    {selectedRole.replace(/_/g, " ")}
+                  </span>
                 </div>
-              )}
-            </div>
-
-            {/* Actions */}
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 12, paddingTop: 14, borderTop: "1px solid var(--color-divider)", marginTop: "auto", flexShrink: 0 }}>
-              <button
-                onClick={() => setReviewOpen(false)}
-                style={{
-                  padding: "8px 18px",
-                  borderRadius: 10,
-                  fontSize: "12.5px",
-                  fontWeight: 700,
-                  background: isDarkMode ? "rgba(255, 255, 255, 0.06)" : "#ffffff",
-                  border: isDarkMode ? "1px solid rgba(255, 255, 255, 0.15)" : "1px solid var(--color-border)",
-                  color: "var(--color-text)",
-                  cursor: "pointer"
-                }}
-              >
-                Cancel &amp; Modify
-              </button>
-              <button
-                onClick={confirmSave}
-                disabled={listSelectedRights(draftPermissions).length === 0}
-                style={{
-                  padding: "8px 22px",
-                  borderRadius: 10,
-                  fontSize: "12.5px",
-                  fontWeight: 800,
-                  background: "var(--color-primary, #01696F)",
-                  border: "none",
-                  color: "#ffffff",
-                  cursor: listSelectedRights(draftPermissions).length === 0 ? "not-allowed" : "pointer",
-                  boxShadow: "0 2px 8px rgba(1, 105, 111, 0.35)",
-                  opacity: listSelectedRights(draftPermissions).length === 0 ? 0.6 : 1
-                }}
-              >
-                Confirm &amp; Grant Access
-              </button>
-            </div>
-          </div>
-        ) : activeUser === null ? (
-          /* ── MATRIX DIRECTORY TABLE VIEW ────────────────────────────── */
-          <div style={{ ...surfaceStyle, overflow: "hidden", flex: 1, minHeight: 0, display: "flex", flexDirection: "column", borderRadius: 16 }}>
-            {/* Table Control Bar: Search, Quick Filters, Role Filter */}
-            <div style={{
-              padding: "12px 18px",
-              borderBottom: "1px solid var(--color-divider)",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: 12,
-              flexWrap: "wrap",
-              flexShrink: 0,
-              background: isDarkMode ? "#1d1c1a" : "#ffffff"
-            }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <div style={{ fontSize: "14px", fontWeight: 800, color: "var(--color-text)" }}>
-                  Personnel Access Matrix
-                </div>
-                <span style={{
-                  fontSize: "10.5px", fontWeight: 700,
-                  color: isDarkMode ? "var(--color-primary)" : "var(--color-text-muted)",
-                  background: isDarkMode ? "rgba(79, 152, 163, 0.15)" : "rgba(1,105,111,0.08)",
-                  border: isDarkMode ? "1px solid rgba(79, 152, 163, 0.3)" : "1px solid rgba(1,105,111,0.14)",
-                  borderRadius: 999, padding: "2px 9px", letterSpacing: "0.04em"
-                }}>
-                  {filteredRows.length === matrixRows.length ? `${matrixRows.length} users` : `${filteredRows.length} of ${matrixRows.length}`}
-                </span>
               </div>
 
-              {/* Filters toolbar */}
-              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                {/* Search */}
-                <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
-                  <span style={{ position: "absolute", left: 10, fontSize: 12, color: "var(--color-text-muted)", pointerEvents: "none" }}>🔍</span>
-                  <input
-                    id="user-matrix-search"
-                    type="text"
-                    placeholder="Search name, email, dept…"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
+              {/* Rights summary — domain + badges on the same row */}
+              <div style={{ marginBottom: 16, flex: 1, minHeight: 0, overflowY: "auto", paddingRight: 4 }}>
+                <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--color-text-muted)", marginBottom: 8 }}>
+                  Privileges Grouped By Domain ({selectedRightsByDomain(draftPermissions).length} active modules)
+                </div>
+                {selectedRightsByDomain(draftPermissions).length > 0 ? (
+                  <div style={{ display: "grid", gap: 8 }}>
+                    {selectedRightsByDomain(draftPermissions).map(({ domain, rights }) => (
+                      <div key={domain.slug} style={{
+                        display: "flex", alignItems: "center", flexWrap: "wrap",
+                        gap: 10, padding: "10px 14px", borderRadius: 12,
+                        background: isDarkMode ? "rgba(79, 152, 163, 0.10)" : "#ffffff",
+                        border: isDarkMode ? "1px solid rgba(79, 152, 163, 0.25)" : "1px solid rgba(1, 105, 111, 0.14)",
+                        boxShadow: "0 2px 6px rgba(0, 0, 0, 0.02)"
+                      }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 200 }}>
+                          <span style={{ fontSize: 16 }}>{domain.emoji}</span>
+                          <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--color-text)" }}>
+                            {domain.name}
+                          </span>
+                          <span style={{
+                            fontSize: 10, fontWeight: 800,
+                            padding: "1px 6px", borderRadius: 6,
+                            background: "rgba(1, 105, 111, 0.10)",
+                            color: "var(--color-primary)"
+                          }}>
+                            {rights.length}
+                          </span>
+                        </div>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, flex: 1 }}>
+                          {rights.map((right) => (
+                            <span
+                              key={`${domain.slug}-${right}`}
+                              style={{
+                                fontSize: 11,
+                                fontWeight: 600,
+                                padding: "3px 8px",
+                                borderRadius: 6,
+                                background: isDarkMode ? "rgba(79, 152, 163, 0.2)" : "rgba(1, 105, 111, 0.08)",
+                                border: isDarkMode ? "1px solid rgba(79, 152, 163, 0.35)" : "1px solid rgba(1, 105, 111, 0.18)",
+                                color: "var(--color-primary, #01696F)"
+                              }}
+                            >
+                              ✓ {right}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div style={{ color: "var(--color-text-muted)", fontSize: "var(--fs-sm)", padding: 20, textAlign: "center" }}>
+                    No rights selected.
+                  </div>
+                )}
+              </div>
+
+              {/* Actions */}
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 12, paddingTop: 14, borderTop: "1px solid var(--color-divider)", marginTop: "auto", flexShrink: 0 }}>
+                <button
+                  onClick={() => setReviewOpen(false)}
+                  style={{
+                    padding: "8px 18px",
+                    borderRadius: 10,
+                    fontSize: "12.5px",
+                    fontWeight: 700,
+                    background: isDarkMode ? "rgba(255, 255, 255, 0.06)" : "#ffffff",
+                    border: isDarkMode ? "1px solid rgba(255, 255, 255, 0.15)" : "1px solid var(--color-border)",
+                    color: "var(--color-text)",
+                    cursor: "pointer"
+                  }}
+                >
+                  Cancel &amp; Modify
+                </button>
+                <button
+                  onClick={confirmSave}
+                  disabled={listSelectedRights(draftPermissions).length === 0}
+                  style={{
+                    padding: "8px 22px",
+                    borderRadius: 10,
+                    fontSize: "12.5px",
+                    fontWeight: 800,
+                    background: "var(--color-primary, #01696F)",
+                    border: "none",
+                    color: "#ffffff",
+                    cursor: listSelectedRights(draftPermissions).length === 0 ? "not-allowed" : "pointer",
+                    boxShadow: "0 2px 8px rgba(1, 105, 111, 0.35)",
+                    opacity: listSelectedRights(draftPermissions).length === 0 ? 0.6 : 1
+                  }}
+                >
+                  Confirm &amp; Grant Access
+                </button>
+              </div>
+            </div>
+          ) : activeUser === null ? (
+            /* ── MATRIX DIRECTORY TABLE VIEW ────────────────────────────── */
+            <div style={{ ...surfaceStyle, overflow: "hidden", flex: 1, minHeight: 0, display: "flex", flexDirection: "column", borderRadius: 16 }}>
+              {/* Table Control Bar: Search, Quick Filters, Role Filter */}
+              <div style={{
+                padding: "12px 18px",
+                borderBottom: "1px solid var(--color-divider)",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 12,
+                flexWrap: "wrap",
+                flexShrink: 0,
+                background: isDarkMode ? "#1d1c1a" : "#ffffff"
+              }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <div style={{ fontSize: "14px", fontWeight: 800, color: "var(--color-text)" }}>
+                    Personnel Access Matrix
+                  </div>
+                  <span style={{
+                    fontSize: "10.5px", fontWeight: 700,
+                    color: isDarkMode ? "var(--color-primary)" : "var(--color-text-muted)",
+                    background: isDarkMode ? "rgba(79, 152, 163, 0.15)" : "rgba(1,105,111,0.08)",
+                    border: isDarkMode ? "1px solid rgba(79, 152, 163, 0.3)" : "1px solid rgba(1,105,111,0.14)",
+                    borderRadius: 999, padding: "2px 9px", letterSpacing: "0.04em"
+                  }}>
+                    {filteredRows.length === matrixRows.length ? `${matrixRows.length} users` : `${filteredRows.length} of ${matrixRows.length}`}
+                  </span>
+                </div>
+
+                {/* Filters toolbar */}
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  {/* Search */}
+                  <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+                    <span style={{ position: "absolute", left: 10, fontSize: 12, color: "var(--color-text-muted)", pointerEvents: "none" }}>🔍</span>
+                    <input
+                      id="user-matrix-search"
+                      type="text"
+                      placeholder="Search name, email, dept…"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      style={{
+                        paddingLeft: 28, paddingRight: searchQuery ? 26 : 10, paddingTop: 5, paddingBottom: 5,
+                        fontSize: "11.5px", borderRadius: 8,
+                        border: isDarkMode ? "1px solid rgba(79, 152, 163, 0.3)" : "1px solid rgba(1,105,111,0.18)",
+                        background: isDarkMode ? "rgba(20, 19, 18, 0.85)" : "rgba(255,255,255,0.85)",
+                        color: "var(--color-text)",
+                        outline: "none", width: 190,
+                        transition: "border-color 0.15s",
+                      }}
+                    />
+                    {searchQuery && (
+                      <button
+                        onClick={() => setSearchQuery("")}
+                        style={{
+                          position: "absolute", right: 6,
+                          background: "none", border: "none",
+                          color: "var(--color-text-muted)", cursor: "pointer",
+                          fontSize: 12, fontWeight: 700, padding: 0
+                        }}
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Role select filter */}
+                  <select
+                    id="user-matrix-role-filter"
+                    value={roleFilter}
+                    onChange={(e) => setRoleFilter(e.target.value)}
                     style={{
-                      paddingLeft: 28, paddingRight: searchQuery ? 26 : 10, paddingTop: 5, paddingBottom: 5,
+                      padding: "5px 26px 5px 10px",
                       fontSize: "11.5px", borderRadius: 8,
                       border: isDarkMode ? "1px solid rgba(79, 152, 163, 0.3)" : "1px solid rgba(1,105,111,0.18)",
                       background: isDarkMode ? "rgba(20, 19, 18, 0.85)" : "rgba(255,255,255,0.85)",
-                      color: "var(--color-text)",
-                      outline: "none", width: 190,
-                      transition: "border-color 0.15s",
+                      color: roleFilter ? "var(--color-text)" : "var(--color-text-muted)",
+                      outline: "none", cursor: "pointer",
+                      appearance: "none",
+                      backgroundImage: isDarkMode
+                        ? `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%234F98A3' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E")`
+                        : `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2301696F' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E")`,
+                      backgroundRepeat: "no-repeat",
+                      backgroundPosition: "right 8px center",
                     }}
-                  />
-                  {searchQuery && (
+                  >
+                    <option value="">All Roles</option>
+                    {allRoles.map((role) => (
+                      <option key={role} value={role}>{role.replace(/_/g, " ")}</option>
+                    ))}
+                  </select>
+
+                  {(searchQuery || roleFilter || deptFilter || accessFilter !== "all" || userSortKey !== "name_asc") && (
                     <button
-                      onClick={() => setSearchQuery("")}
+                      onClick={() => {
+                        setSearchQuery("");
+                        setRoleFilter("");
+                        setDeptFilter("");
+                        setAccessFilter("all");
+                        setUserSortKey("name_asc");
+                      }}
                       style={{
-                        position: "absolute", right: 6,
-                        background: "none", border: "none",
-                        color: "var(--color-text-muted)", cursor: "pointer",
-                        fontSize: 12, fontWeight: 700, padding: 0
+                        padding: "4px 10px", fontSize: "11px", fontWeight: 700,
+                        borderRadius: 8,
+                        border: isDarkMode ? "1px solid rgba(239, 68, 68, 0.35)" : "1px solid rgba(220,38,38,0.22)",
+                        background: isDarkMode ? "rgba(239, 68, 68, 0.15)" : "rgba(220,38,38,0.06)",
+                        color: isDarkMode ? "#f87171" : "#b91c1c",
+                        cursor: "pointer",
                       }}
                     >
-                      ✕
+                      Reset
                     </button>
                   )}
                 </div>
-
-                {/* Role select filter */}
-                <select
-                  id="user-matrix-role-filter"
-                  value={roleFilter}
-                  onChange={(e) => setRoleFilter(e.target.value)}
-                  style={{
-                    padding: "5px 26px 5px 10px",
-                    fontSize: "11.5px", borderRadius: 8,
-                    border: isDarkMode ? "1px solid rgba(79, 152, 163, 0.3)" : "1px solid rgba(1,105,111,0.18)",
-                    background: isDarkMode ? "rgba(20, 19, 18, 0.85)" : "rgba(255,255,255,0.85)",
-                    color: roleFilter ? "var(--color-text)" : "var(--color-text-muted)",
-                    outline: "none", cursor: "pointer",
-                    appearance: "none",
-                    backgroundImage: isDarkMode
-                      ? `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%234F98A3' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E")`
-                      : `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2301696F' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E")`,
-                    backgroundRepeat: "no-repeat",
-                    backgroundPosition: "right 8px center",
-                  }}
-                >
-                  <option value="">All Roles</option>
-                  {allRoles.map((role) => (
-                    <option key={role} value={role}>{role.replace(/_/g, " ")}</option>
-                  ))}
-                </select>
-
-                {(searchQuery || roleFilter || deptFilter || accessFilter !== "all" || userSortKey !== "name_asc") && (
-                  <button
-                    onClick={() => {
-                      setSearchQuery("");
-                      setRoleFilter("");
-                      setDeptFilter("");
-                      setAccessFilter("all");
-                      setUserSortKey("name_asc");
-                    }}
-                    style={{
-                      padding: "4px 10px", fontSize: "11px", fontWeight: 700,
-                      borderRadius: 8,
-                      border: isDarkMode ? "1px solid rgba(239, 68, 68, 0.35)" : "1px solid rgba(220,38,38,0.22)",
-                      background: isDarkMode ? "rgba(239, 68, 68, 0.15)" : "rgba(220,38,38,0.06)",
-                      color: isDarkMode ? "#f87171" : "#b91c1c",
-                      cursor: "pointer",
-                    }}
-                  >
-                    Reset
-                  </button>
-                )}
               </div>
-            </div>
 
-            {/* Matrix Table */}
-            <div className="table-responsive-container" style={{ flex: 1, minHeight: 0, overflowY: "auto", overflowX: "auto" }}>
-              <table style={{ width: "100%", minWidth: "1040px", tableLayout: "fixed", borderCollapse: "collapse" }}>
-                <thead>
-                  <tr>
-                    <th style={{ ...columnHeaderStyle, width: "3.5%" }}>#</th>
-                    <th style={{ ...columnHeaderStyle, width: "17%", textAlign: "left", paddingLeft: 12 }}>
-                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 4 }}>
-                        <span style={{ fontSize: 10, fontWeight: 800 }}>Employee &amp; Role</span>
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setUserDropdownOpen((prev) => !prev);
-                          }}
-                          title="Sort & Filter Users"
-                          style={{
-                            background: (deptFilter || accessFilter !== "all" || userSortKey !== "name_asc")
-                              ? (isDarkMode ? "rgba(79, 152, 163, 0.25)" : "rgba(1, 105, 111, 0.15)")
-                              : "transparent",
-                            border: "1px solid",
-                            borderColor: (deptFilter || accessFilter !== "all" || userSortKey !== "name_asc")
-                              ? "var(--color-primary)"
-                              : (isDarkMode ? "rgba(255,255,255,0.15)" : "rgba(0,0,0,0.12)"),
-                            borderRadius: 4,
-                            padding: "2px 4px",
-                            cursor: "pointer",
-                            fontSize: 9,
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 2,
-                            color: (deptFilter || accessFilter !== "all" || userSortKey !== "name_asc")
-                              ? "var(--color-primary)"
-                              : "var(--color-text-muted)"
-                          }}
-                        >
-                          <span style={{ fontSize: 9 }}>
-                            {userSortKey === "name_asc" ? "▲" : userSortKey === "name_desc" ? "▼" : "▾"}
-                          </span>
-                          {(deptFilter || accessFilter !== "all" || userSortKey !== "name_asc") && (
-                            <span style={{ width: 5, height: 5, borderRadius: "50%", background: "var(--color-primary)" }} />
-                          )}
-                        </button>
-                      </div>
-
-                      {userDropdownOpen && (
-                        <div
-                          ref={userDropdownRef}
-                          style={{
-                            position: "absolute",
-                            top: "100%",
-                            left: 0,
-                            marginTop: 4,
-                            width: 240,
-                            background: isDarkMode ? "#1f1e1c" : "#ffffff",
-                            border: isDarkMode ? "1px solid rgba(79, 152, 163, 0.3)" : "1px solid rgba(1, 105, 111, 0.25)",
-                            borderRadius: 12,
-                            boxShadow: isDarkMode ? "0 12px 28px rgba(0,0,0,0.6)" : "0 12px 28px rgba(0,0,0,0.18)",
-                            zIndex: 100,
-                            padding: "12px 14px",
-                            fontSize: 12,
-                            color: "var(--color-text)",
-                            textTransform: "none",
-                            letterSpacing: "normal",
-                            fontWeight: "normal"
-                          }}
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          {/* Header */}
-                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, paddingBottom: 6, borderBottom: "1px solid var(--color-divider)" }}>
-                            <span style={{ fontWeight: 700, fontSize: 11, color: "var(--color-text)" }}>Sort &amp; Filter Users</span>
+              {/* Matrix Table */}
+              <div className="table-responsive-container" style={{ flex: 1, minHeight: 0, overflowY: "auto", overflowX: "auto" }}>
+                <table style={{ width: "100%", minWidth: "1040px", tableLayout: "fixed", borderCollapse: "collapse" }}>
+                  <thead>
+                    <tr>
+                      <th style={{ ...columnHeaderStyle, width: "3.5%" }}>#</th>
+                      <th style={{ ...columnHeaderStyle, width: "17%", textAlign: "left", paddingLeft: 12 }}>
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 4 }}>
+                          <span style={{ fontSize: 10, fontWeight: 800 }}>Employee &amp; Role</span>
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setUserDropdownOpen((prev) => !prev);
+                            }}
+                            title="Sort & Filter Users"
+                            style={{
+                              background: (deptFilter || accessFilter !== "all" || userSortKey !== "name_asc")
+                                ? (isDarkMode ? "rgba(79, 152, 163, 0.25)" : "rgba(1, 105, 111, 0.15)")
+                                : "transparent",
+                              border: "1px solid",
+                              borderColor: (deptFilter || accessFilter !== "all" || userSortKey !== "name_asc")
+                                ? "var(--color-primary)"
+                                : (isDarkMode ? "rgba(255,255,255,0.15)" : "rgba(0,0,0,0.12)"),
+                              borderRadius: 4,
+                              padding: "2px 4px",
+                              cursor: "pointer",
+                              fontSize: 9,
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 2,
+                              color: (deptFilter || accessFilter !== "all" || userSortKey !== "name_asc")
+                                ? "var(--color-primary)"
+                                : "var(--color-text-muted)"
+                            }}
+                          >
+                            <span style={{ fontSize: 9 }}>
+                              {userSortKey === "name_asc" ? "▲" : userSortKey === "name_desc" ? "▼" : "▾"}
+                            </span>
                             {(deptFilter || accessFilter !== "all" || userSortKey !== "name_asc") && (
-                              <button
-                                onClick={() => {
-                                  setUserSortKey("name_asc");
-                                  setDeptFilter("");
-                                  setAccessFilter("all");
-                                }}
-                                style={{ fontSize: 10, fontWeight: 700, color: isDarkMode ? "#f87171" : "#b91c1c", background: "none", border: "none", cursor: "pointer", padding: 0 }}
-                              >
-                                Reset
-                              </button>
+                              <span style={{ width: 5, height: 5, borderRadius: "50%", background: "var(--color-primary)" }} />
                             )}
-                          </div>
+                          </button>
+                        </div>
 
-                          {/* Sort Options */}
-                          <div style={{ marginBottom: 12 }}>
-                            <div style={{ fontSize: 9, fontWeight: 800, textTransform: "uppercase", color: "var(--color-text-muted)", marginBottom: 6, letterSpacing: "0.05em" }}>
-                              Sort Options
+                        {userDropdownOpen && (
+                          <div
+                            ref={userDropdownRef}
+                            style={{
+                              position: "absolute",
+                              top: "100%",
+                              left: 0,
+                              marginTop: 4,
+                              width: 240,
+                              background: isDarkMode ? "#1f1e1c" : "#ffffff",
+                              border: isDarkMode ? "1px solid rgba(79, 152, 163, 0.3)" : "1px solid rgba(1, 105, 111, 0.25)",
+                              borderRadius: 12,
+                              boxShadow: isDarkMode ? "0 12px 28px rgba(0,0,0,0.6)" : "0 12px 28px rgba(0,0,0,0.18)",
+                              zIndex: 100,
+                              padding: "12px 14px",
+                              fontSize: 12,
+                              color: "var(--color-text)",
+                              textTransform: "none",
+                              letterSpacing: "normal",
+                              fontWeight: "normal"
+                            }}
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {/* Header */}
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, paddingBottom: 6, borderBottom: "1px solid var(--color-divider)" }}>
+                              <span style={{ fontWeight: 700, fontSize: 11, color: "var(--color-text)" }}>Sort &amp; Filter Users</span>
+                              {(deptFilter || accessFilter !== "all" || userSortKey !== "name_asc") && (
+                                <button
+                                  onClick={() => {
+                                    setUserSortKey("name_asc");
+                                    setDeptFilter("");
+                                    setAccessFilter("all");
+                                  }}
+                                  style={{ fontSize: 10, fontWeight: 700, color: isDarkMode ? "#f87171" : "#b91c1c", background: "none", border: "none", cursor: "pointer", padding: 0 }}
+                                >
+                                  Reset
+                                </button>
+                              )}
                             </div>
-                            <div style={{ display: "grid", gap: 3 }}>
-                              {[
-                                { key: "name_asc", label: "🔤 Name: A → Z (Default)" },
-                                { key: "name_desc", label: "🔤 Name: Z → A" },
-                                { key: "rights_desc", label: "📊 Most Rights Granted" },
-                                { key: "rights_asc", label: "📊 Fewest Rights Granted" },
-                                { key: "dept_asc", label: "🏢 By Department (A → Z)" },
-                                { key: "role_asc", label: "💼 By Role (A → Z)" },
-                              ].map((opt) => {
-                                const selected = userSortKey === opt.key;
-                                return (
-                                  <div
-                                    key={opt.key}
-                                    onClick={() => setUserSortKey(opt.key as UserSortKey)}
-                                    style={{
-                                      padding: "5px 8px",
-                                      borderRadius: 6,
-                                      cursor: "pointer",
-                                      fontSize: 11,
-                                      fontWeight: selected ? 700 : 500,
-                                      background: selected
-                                        ? (isDarkMode ? "rgba(79, 152, 163, 0.22)" : "rgba(1, 105, 111, 0.1)")
-                                        : "transparent",
-                                      color: selected ? "var(--color-primary)" : "var(--color-text)",
-                                      display: "flex",
-                                      alignItems: "center",
-                                      justifyContent: "space-between"
-                                    }}
-                                  >
-                                    <span>{opt.label}</span>
-                                    {selected && <span style={{ fontWeight: 800 }}>✓</span>}
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </div>
 
-                          {/* Access Filter Section */}
-                          <div style={{ marginBottom: 10 }}>
-                            <div style={{ fontSize: 9, fontWeight: 800, textTransform: "uppercase", color: "var(--color-text-muted)", marginBottom: 4, letterSpacing: "0.05em" }}>
-                              Filter by Access
+                            {/* Sort Options */}
+                            <div style={{ marginBottom: 12 }}>
+                              <div style={{ fontSize: 9, fontWeight: 800, textTransform: "uppercase", color: "var(--color-text-muted)", marginBottom: 6, letterSpacing: "0.05em" }}>
+                                Sort Options
+                              </div>
+                              <div style={{ display: "grid", gap: 3 }}>
+                                {[
+                                  { key: "name_asc", label: "🔤 Name: A → Z (Default)" },
+                                  { key: "name_desc", label: "🔤 Name: Z → A" },
+                                  { key: "rights_desc", label: "📊 Most Rights Granted" },
+                                  { key: "rights_asc", label: "📊 Fewest Rights Granted" },
+                                  { key: "dept_asc", label: "🏢 By Department (A → Z)" },
+                                  { key: "role_asc", label: "💼 By Role (A → Z)" },
+                                ].map((opt) => {
+                                  const selected = userSortKey === opt.key;
+                                  return (
+                                    <div
+                                      key={opt.key}
+                                      onClick={() => setUserSortKey(opt.key as UserSortKey)}
+                                      style={{
+                                        padding: "5px 8px",
+                                        borderRadius: 6,
+                                        cursor: "pointer",
+                                        fontSize: 11,
+                                        fontWeight: selected ? 700 : 500,
+                                        background: selected
+                                          ? (isDarkMode ? "rgba(79, 152, 163, 0.22)" : "rgba(1, 105, 111, 0.1)")
+                                          : "transparent",
+                                        color: selected ? "var(--color-primary)" : "var(--color-text)",
+                                        display: "flex",
+                                        alignItems: "center",
+                                        justifyContent: "space-between"
+                                      }}
+                                    >
+                                      <span>{opt.label}</span>
+                                      {selected && <span style={{ fontWeight: 800 }}>✓</span>}
+                                    </div>
+                                  );
+                                })}
+                              </div>
                             </div>
-                            <select
-                              value={accessFilter}
-                              onChange={(e) => setAccessFilter(e.target.value as any)}
-                              style={{
-                                width: "100%",
-                                padding: "4px 8px",
-                                fontSize: 11,
-                                borderRadius: 6,
-                                border: isDarkMode ? "1px solid rgba(79, 152, 163, 0.3)" : "1px solid rgba(1, 105, 111, 0.2)",
-                                background: isDarkMode ? "#141312" : "rgba(255,255,255,0.9)",
-                                color: "var(--color-text)",
-                                outline: "none"
-                              }}
-                            >
-                              <option value="all">All Users</option>
-                              <option value="has_access">Has Active Rights (&gt;0)</option>
-                              <option value="no_access">No Rights Assigned (0)</option>
-                              <option value="admin">System Admins Only</option>
-                            </select>
-                          </div>
 
-                          {/* Department Filter Section */}
-                          {allDepartments.length > 0 && (
-                            <div>
+                            {/* Access Filter Section */}
+                            <div style={{ marginBottom: 10 }}>
                               <div style={{ fontSize: 9, fontWeight: 800, textTransform: "uppercase", color: "var(--color-text-muted)", marginBottom: 4, letterSpacing: "0.05em" }}>
-                                Filter by Department
+                                Filter by Access
                               </div>
                               <select
-                                value={deptFilter}
-                                onChange={(e) => setDeptFilter(e.target.value)}
+                                value={accessFilter}
+                                onChange={(e) => setAccessFilter(e.target.value as any)}
                                 style={{
                                   width: "100%",
                                   padding: "4px 8px",
@@ -1355,492 +1328,519 @@ export default function UserRightsControlPage() {
                                   outline: "none"
                                 }}
                               >
-                                <option value="">All Departments</option>
-                                {allDepartments.map((dept) => (
-                                  <option key={dept} value={dept}>{dept}</option>
-                                ))}
+                                <option value="all">All Users</option>
+                                <option value="has_access">Has Active Rights (&gt;0)</option>
+                                <option value="no_access">No Rights Assigned (0)</option>
+                                <option value="admin">System Admins Only</option>
                               </select>
                             </div>
-                          )}
-                        </div>
-                      )}
-                    </th>
-                    {DOMAIN_CATALOG.map((domain) => (
-                      <th key={domain.slug} style={{ ...columnHeaderStyle, width: "7.95%" }}>
-                        <div style={{ display: "grid", justifyItems: "center", gap: 3 }}>
-                          <span style={{ fontSize: 15, lineHeight: 1 }}>{domain.emoji}</span>
-                          <span style={{ fontSize: 9, fontWeight: 700, lineHeight: 1.15 }}>{domain.name}</span>
-                        </div>
+
+                            {/* Department Filter Section */}
+                            {allDepartments.length > 0 && (
+                              <div>
+                                <div style={{ fontSize: 9, fontWeight: 800, textTransform: "uppercase", color: "var(--color-text-muted)", marginBottom: 4, letterSpacing: "0.05em" }}>
+                                  Filter by Department
+                                </div>
+                                <select
+                                  value={deptFilter}
+                                  onChange={(e) => setDeptFilter(e.target.value)}
+                                  style={{
+                                    width: "100%",
+                                    padding: "4px 8px",
+                                    fontSize: 11,
+                                    borderRadius: 6,
+                                    border: isDarkMode ? "1px solid rgba(79, 152, 163, 0.3)" : "1px solid rgba(1, 105, 111, 0.2)",
+                                    background: isDarkMode ? "#141312" : "rgba(255,255,255,0.9)",
+                                    color: "var(--color-text)",
+                                    outline: "none"
+                                  }}
+                                >
+                                  <option value="">All Departments</option>
+                                  {allDepartments.map((dept) => (
+                                    <option key={dept} value={dept}>{dept}</option>
+                                  ))}
+                                </select>
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredRows.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={DOMAIN_CATALOG.length + 2}
-                        style={{ padding: "36px 12px", textAlign: "center", fontSize: "13px", color: "var(--color-text-muted)" }}
-                      >
-                        No personnel match your search or filter criteria.
-                      </td>
+                      {DOMAIN_CATALOG.map((domain) => (
+                        <th key={domain.slug} style={{ ...columnHeaderStyle, width: "7.95%" }}>
+                          <div style={{ display: "grid", justifyItems: "center", gap: 3 }}>
+                            <span style={{ fontSize: 15, lineHeight: 1 }}>{domain.emoji}</span>
+                            <span style={{ fontSize: 9, fontWeight: 700, lineHeight: 1.15 }}>{domain.name}</span>
+                          </div>
+                        </th>
+                      ))}
                     </tr>
-                  ) : (
-                    filteredRows.map((row, index) => {
-                      const palette = getAvatarPalette(row.user.displayName);
-                      const hasAccess = row.enabledRights > 0;
-
-                      return (
-                        <tr
-                          key={row.user.id}
-                          onClick={() => openEditor(row.user)}
-                          style={{
-                            height: "44px",
-                            cursor: "pointer",
-                            borderBottom: isDarkMode ? "1px solid rgba(255, 255, 255, 0.06)" : "1px solid rgba(1, 105, 111, 0.08)",
-                            transition: "background 0.12s, border-left 0.12s"
-                          }}
-                          onMouseEnter={(event) => {
-                            const tr = event.currentTarget as HTMLTableRowElement;
-                            tr.style.background = isDarkMode ? "rgba(79, 152, 163, 0.14)" : "rgba(1, 105, 111, 0.04)";
-                          }}
-                          onMouseLeave={(event) => {
-                            const tr = event.currentTarget as HTMLTableRowElement;
-                            tr.style.background = "transparent";
-                          }}
+                  </thead>
+                  <tbody>
+                    {filteredRows.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={DOMAIN_CATALOG.length + 2}
+                          style={{ padding: "36px 12px", textAlign: "center", fontSize: "13px", color: "var(--color-text-muted)" }}
                         >
-                          {/* Row number */}
-                          <td style={{ padding: "8px 6px", fontSize: "10.5px", color: "var(--color-text-muted)", verticalAlign: "middle", textAlign: "center" }}>
-                            {index + 1}
-                          </td>
+                          No personnel match your search or filter criteria.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredRows.map((row, index) => {
+                        const palette = getAvatarPalette(row.user.displayName);
+                        const hasAccess = row.enabledRights > 0;
 
-                          {/* Employee Identity Cell with Avatar & Details */}
-                          <td style={{ padding: "6px 12px", verticalAlign: "middle" }}>
-                            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                              <div style={{
-                                width: 30,
-                                height: 30,
-                                borderRadius: "50%",
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "center",
-                                fontSize: "10.5px",
-                                fontWeight: 800,
-                                background: palette.bg,
-                                color: palette.text,
-                                border: `1px solid ${palette.border}`,
-                                flexShrink: 0
-                              }}>
-                                {getInitials(row.user.displayName)}
-                              </div>
-                              <div style={{ minWidth: 0, display: "flex", flexDirection: "column" }}>
-                                <div style={{
-                                  fontSize: "12px",
-                                  fontWeight: 700,
-                                  color: "var(--color-text)",
-                                  lineHeight: 1.25,
-                                  whiteSpace: "nowrap",
-                                  overflow: "hidden",
-                                  textOverflow: "ellipsis"
-                                }}>
-                                  {row.user.displayName}
-                                </div>
-                                <div style={{
-                                  fontSize: "10px",
-                                  color: "var(--color-text-muted)",
-                                  lineHeight: 1.2,
-                                  whiteSpace: "nowrap",
-                                  overflow: "hidden",
-                                  textOverflow: "ellipsis",
-                                  marginTop: 2
-                                }}>
-                                  {row.user.department || "Staff"} · <span style={{ opacity: 0.9 }}>{row.user.role.replace(/_/g, " ")}</span>
-                                </div>
-                              </div>
-                            </div>
-                          </td>
+                        return (
+                          <tr
+                            key={row.user.id}
+                            onClick={() => openEditor(row.user)}
+                            style={{
+                              height: "44px",
+                              cursor: "pointer",
+                              borderBottom: isDarkMode ? "1px solid rgba(255, 255, 255, 0.06)" : "1px solid rgba(1, 105, 111, 0.08)",
+                              transition: "background 0.12s, border-left 0.12s"
+                            }}
+                            onMouseEnter={(event) => {
+                              const tr = event.currentTarget as HTMLTableRowElement;
+                              tr.style.background = isDarkMode ? "rgba(79, 152, 163, 0.14)" : "rgba(1, 105, 111, 0.04)";
+                            }}
+                            onMouseLeave={(event) => {
+                              const tr = event.currentTarget as HTMLTableRowElement;
+                              tr.style.background = "transparent";
+                            }}
+                          >
+                            {/* Row number */}
+                            <td style={{ padding: "8px 6px", fontSize: "10.5px", color: "var(--color-text-muted)", verticalAlign: "middle", textAlign: "center" }}>
+                              {index + 1}
+                            </td>
 
-                          {/* Domain Privilege Badges */}
-                          {DOMAIN_CATALOG.map((domain) => {
-                            const count = row.selection[domain.slug]?.size ?? 0;
-                            const active = count > 0;
-                            return (
-                              <td key={domain.slug} style={{ padding: "6px 4px", verticalAlign: "middle", textAlign: "center" }}>
-                                {active ? (
+                            {/* Employee Identity Cell with Avatar & Details */}
+                            <td style={{ padding: "6px 12px", verticalAlign: "middle" }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                                <div style={{
+                                  width: 30,
+                                  height: 30,
+                                  borderRadius: "50%",
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  fontSize: "10.5px",
+                                  fontWeight: 800,
+                                  background: palette.bg,
+                                  color: palette.text,
+                                  border: `1px solid ${palette.border}`,
+                                  flexShrink: 0
+                                }}>
+                                  {getInitials(row.user.displayName)}
+                                </div>
+                                <div style={{ minWidth: 0, display: "flex", flexDirection: "column" }}>
                                   <div style={{
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    gap: 4,
-                                    padding: "2.5px 7px",
-                                    borderRadius: 999,
-                                    background: isDarkMode ? "rgba(16, 185, 129, 0.2)" : "rgba(1, 105, 111, 0.08)",
-                                    border: isDarkMode ? "1px solid rgba(16, 185, 129, 0.35)" : "1px solid rgba(1, 105, 111, 0.2)",
-                                    color: isDarkMode ? "#34d399" : "#01696F",
-                                    fontWeight: 800,
-                                    fontSize: "9.5px",
-                                    minWidth: 36,
-                                    justifyContent: "center"
+                                    fontSize: "12px",
+                                    fontWeight: 700,
+                                    color: "var(--color-text)",
+                                    lineHeight: 1.25,
+                                    whiteSpace: "nowrap",
+                                    overflow: "hidden",
+                                    textOverflow: "ellipsis"
                                   }}>
-                                    <span style={{ fontSize: "10px", lineHeight: 1 }}>✓</span>
-                                    <span>{count}</span>
+                                    {row.user.displayName}
                                   </div>
-                                ) : (
-                                  <span style={{
-                                    color: isDarkMode ? "rgba(255,255,255,0.18)" : "rgba(0,0,0,0.18)",
-                                    fontSize: "11px",
-                                    fontWeight: 500
+                                  <div style={{
+                                    fontSize: "10px",
+                                    color: "var(--color-text-muted)",
+                                    lineHeight: 1.2,
+                                    whiteSpace: "nowrap",
+                                    overflow: "hidden",
+                                    textOverflow: "ellipsis",
+                                    marginTop: 2
                                   }}>
-                                    —
-                                  </span>
-                                )}
-                              </td>
-                            );
-                          })}
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
+                                    {row.user.department || "Staff"} · <span style={{ opacity: 0.9 }}>{row.user.role.replace(/_/g, " ")}</span>
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+
+                            {/* Domain Privilege Badges */}
+                            {DOMAIN_CATALOG.map((domain) => {
+                              const count = row.selection[domain.slug]?.size ?? 0;
+                              const active = count > 0;
+                              return (
+                                <td key={domain.slug} style={{ padding: "6px 4px", verticalAlign: "middle", textAlign: "center" }}>
+                                  {active ? (
+                                    <div style={{
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      gap: 4,
+                                      padding: "2.5px 7px",
+                                      borderRadius: 999,
+                                      background: isDarkMode ? "rgba(16, 185, 129, 0.2)" : "rgba(1, 105, 111, 0.08)",
+                                      border: isDarkMode ? "1px solid rgba(16, 185, 129, 0.35)" : "1px solid rgba(1, 105, 111, 0.2)",
+                                      color: isDarkMode ? "#34d399" : "#01696F",
+                                      fontWeight: 800,
+                                      fontSize: "9.5px",
+                                      minWidth: 36,
+                                      justifyContent: "center"
+                                    }}>
+                                      <span style={{ fontSize: "10px", lineHeight: 1 }}>✓</span>
+                                      <span>{count}</span>
+                                    </div>
+                                  ) : (
+                                    <span style={{
+                                      color: isDarkMode ? "rgba(255,255,255,0.18)" : "rgba(0,0,0,0.18)",
+                                      fontSize: "11px",
+                                      fontWeight: 500
+                                    }}>
+                                      —
+                                    </span>
+                                  )}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
-          </div>
-        ) : (
-          /* ── RIGHTS EDITOR VIEW (Active User Selected) ───────────────── */
-          <div style={{ ...surfaceStyle, padding: "16px 20px", flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", borderRadius: 16 }}>
-            {/* Top Editor Header: User Identity & Action Buttons */}
-            <div style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: 12,
-              flexWrap: "wrap",
-              marginBottom: 12,
-              paddingBottom: 12,
-              borderBottom: "1px solid var(--color-divider)",
-              flexShrink: 0
-            }}>
-              {/* Left: Employee identity */}
-              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                {(() => {
-                  const palette = getAvatarPalette(activeUser.displayName);
-                  return (
-                    <div style={{
-                      width: 36, height: 36, borderRadius: "50%",
-                      background: palette.bg, color: palette.text,
-                      border: `1px solid ${palette.border}`,
-                      display: "flex", alignItems: "center", justifyContent: "center",
-                      fontWeight: 800, fontSize: 13, flexShrink: 0
-                    }}>
-                      {getInitials(activeUser.displayName)}
+          ) : (
+            /* ── RIGHTS EDITOR VIEW (Active User Selected) ───────────────── */
+            <div style={{ ...surfaceStyle, padding: "16px 20px", flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", borderRadius: 16 }}>
+              {/* Top Editor Header: User Identity & Action Buttons */}
+              <div style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 12,
+                flexWrap: "wrap",
+                marginBottom: 12,
+                paddingBottom: 12,
+                borderBottom: "1px solid var(--color-divider)",
+                flexShrink: 0
+              }}>
+                {/* Left: Employee identity */}
+                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                  {(() => {
+                    const palette = getAvatarPalette(activeUser.displayName);
+                    return (
+                      <div style={{
+                        width: 36, height: 36, borderRadius: "50%",
+                        background: palette.bg, color: palette.text,
+                        border: `1px solid ${palette.border}`,
+                        display: "flex", alignItems: "center", justifyContent: "center",
+                        fontWeight: 800, fontSize: 13, flexShrink: 0
+                      }}>
+                        {getInitials(activeUser.displayName)}
+                      </div>
+                    );
+                  })()}
+                  <div>
+                    <div style={{ fontSize: 14.5, fontWeight: 800, color: "var(--color-text)", lineHeight: 1.2 }}>
+                      {activeUser.displayName}
                     </div>
-                  );
-                })()}
-                <div>
-                  <div style={{ fontSize: 14.5, fontWeight: 800, color: "var(--color-text)", lineHeight: 1.2 }}>
-                    {activeUser.displayName}
-                  </div>
-                  <div style={{ fontSize: "11px", color: "var(--color-text-muted)", marginTop: 2 }}>
-                    {activeUser.jobTitle || "Personnel"} · {activeUser.department} · {activeUser.email}
+                    <div style={{ fontSize: "11px", color: "var(--color-text-muted)", marginTop: 2 }}>
+                      {activeUser.jobTitle || "Personnel"} · {activeUser.department} · {activeUser.email}
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              {/* Right: Role Template + Quick Tools + Back/Save */}
-              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                {/* Role Template Selector */}
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <span style={{ fontSize: "11px", fontWeight: 700, color: "var(--color-text-muted)" }}>Template Role:</span>
-                  <select
-                    value={selectedRole}
-                    onChange={(e) => {
-                      const newRole = e.target.value;
-                      setSelectedRole(newRole);
+                {/* Right: Role Template + Quick Tools + Back/Save */}
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  {/* Role Template Selector */}
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <span style={{ fontSize: "11px", fontWeight: 700, color: "var(--color-text-muted)" }}>Template Role:</span>
+                    <select
+                      value={selectedRole}
+                      onChange={(e) => {
+                        const newRole = e.target.value;
+                        setSelectedRole(newRole);
 
-                      const seed = ROLE_SEEDS[newRole] ?? {};
-                      const newPerms = Object.fromEntries(
-                        DOMAIN_CATALOG.map((domain) => {
-                          if (newRole === "STAFF") {
-                            if (domain.slug === "hr") {
-                              return ["hr", new Set(["Personnel Registration"])];
+                        const seed = ROLE_SEEDS[newRole] ?? {};
+                        const newPerms = Object.fromEntries(
+                          DOMAIN_CATALOG.map((domain) => {
+                            if (newRole === "STAFF") {
+                              if (domain.slug === "hr") {
+                                return ["hr", new Set(["Personnel Registration"])];
+                              }
+                              return [domain.slug, new Set()];
                             }
-                            return [domain.slug, new Set()];
-                          }
-                          const rights = seed[domain.slug] ?? [];
-                          const allowedRights = (DOMAIN_RIGHTS[domain.slug] ?? []).filter((right) => rights.includes(right));
-                          return [domain.slug, new Set(allowedRights)];
-                        })
-                      ) as PermissionState;
-                      setDraftPermissions(newPerms);
-                    }}
+                            const rights = seed[domain.slug] ?? [];
+                            const allowedRights = (DOMAIN_RIGHTS[domain.slug] ?? []).filter((right) => rights.includes(right));
+                            return [domain.slug, new Set(allowedRights)];
+                          })
+                        ) as PermissionState;
+                        setDraftPermissions(newPerms);
+                      }}
+                      style={{
+                        padding: "4px 24px 4px 8px",
+                        fontSize: "11px", borderRadius: 8,
+                        border: isDarkMode ? "1px solid rgba(79, 152, 163, 0.3)" : "1px solid rgba(1,105,111,0.22)",
+                        background: isDarkMode ? "rgba(20, 19, 18, 0.85)" : "#ffffff",
+                        color: "var(--color-text)",
+                        outline: "none", cursor: "pointer",
+                        appearance: "none",
+                        backgroundImage: isDarkMode
+                          ? `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%234F98A3' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E")`
+                          : `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%2301696F' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E")`,
+                        backgroundRepeat: "no-repeat",
+                        backgroundPosition: "right 8px center",
+                      }}
+                    >
+                      <option value="STAFF">Staff (Restricted Onboarding)</option>
+                      <option value="LAB_SCIENTIST">Lab Scientist</option>
+                      <option value="DATA_MANAGER">Data Manager</option>
+                      <option value="RESEARCH_ADMIN">Research Admin</option>
+                      <option value="PRINCIPAL_INVESTIGATOR">Principal Investigator</option>
+                      <option value="QA_OFFICER">QA Officer</option>
+                      <option value="COMMUNITY_ENGAGEMENT">Community Engagement</option>
+                      <option value="ADMIN">Admin (All Rights)</option>
+                    </select>
+                  </div>
+
+                  {/* Quick actions: Grant All & Clear All */}
+                  <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                    <button
+                      onClick={grantAllDomains}
+                      title="Grant all privileges across all domains"
+                      style={{
+                        padding: "4px 8px", fontSize: "10.5px", fontWeight: 700,
+                        borderRadius: 6,
+                        background: isDarkMode ? "rgba(16, 185, 129, 0.15)" : "rgba(16, 185, 129, 0.1)",
+                        border: "1px solid rgba(16, 185, 129, 0.3)",
+                        color: "#10b981", cursor: "pointer"
+                      }}
+                    >
+                      + Grant All
+                    </button>
+                    <button
+                      onClick={clearAllDomains}
+                      title="Clear all selected privileges"
+                      style={{
+                        padding: "4px 8px", fontSize: "10.5px", fontWeight: 700,
+                        borderRadius: 6,
+                        background: isDarkMode ? "rgba(239, 68, 68, 0.15)" : "rgba(239, 68, 68, 0.08)",
+                        border: "1px solid rgba(239, 68, 68, 0.3)",
+                        color: isDarkMode ? "#f87171" : "#b91c1c", cursor: "pointer"
+                      }}
+                    >
+                      Clear All
+                    </button>
+                  </div>
+
+                  {/* Count badge */}
+                  <span style={{
+                    fontSize: "11px", fontWeight: 800,
+                    padding: "3px 9px", borderRadius: 999,
+                    background: isDarkMode ? "rgba(79, 152, 163, 0.2)" : "rgba(1, 105, 111, 0.10)",
+                    color: "var(--color-primary, #01696F)",
+                    border: isDarkMode ? "1px solid rgba(79, 152, 163, 0.35)" : "1px solid rgba(1, 105, 111, 0.22)"
+                  }}>
+                    {listSelectedRights(activeSelection!).length} rights selected
+                  </span>
+
+                  {/* Back & Save */}
+                  <button
+                    onClick={closeEditor}
                     style={{
-                      padding: "4px 24px 4px 8px",
-                      fontSize: "11px", borderRadius: 8,
-                      border: isDarkMode ? "1px solid rgba(79, 152, 163, 0.3)" : "1px solid rgba(1,105,111,0.22)",
-                      background: isDarkMode ? "rgba(20, 19, 18, 0.85)" : "#ffffff",
+                      padding: "5px 12px",
+                      borderRadius: 8,
+                      fontSize: "11.5px",
+                      fontWeight: 700,
+                      background: isDarkMode ? "rgba(255, 255, 255, 0.06)" : "#ffffff",
+                      border: isDarkMode ? "1px solid rgba(255, 255, 255, 0.15)" : "1px solid var(--color-border)",
                       color: "var(--color-text)",
-                      outline: "none", cursor: "pointer",
-                      appearance: "none",
-                      backgroundImage: isDarkMode
-                        ? `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%234F98A3' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E")`
-                        : `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%2301696F' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E")`,
-                      backgroundRepeat: "no-repeat",
-                      backgroundPosition: "right 8px center",
+                      cursor: "pointer"
                     }}
+                    title="Close editor and return to matrix (Esc)"
                   >
-                    <option value="STAFF">Staff (Restricted Onboarding)</option>
-                    <option value="LAB_SCIENTIST">Lab Scientist</option>
-                    <option value="DATA_MANAGER">Data Manager</option>
-                    <option value="RESEARCH_ADMIN">Research Admin</option>
-                    <option value="PRINCIPAL_INVESTIGATOR">Principal Investigator</option>
-                    <option value="QA_OFFICER">QA Officer</option>
-                    <option value="COMMUNITY_ENGAGEMENT">Community Engagement</option>
-                    <option value="ADMIN">Admin (All Rights)</option>
-                  </select>
-                </div>
-
-                {/* Quick actions: Grant All & Clear All */}
-                <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                  <button
-                    onClick={grantAllDomains}
-                    title="Grant all privileges across all domains"
-                    style={{
-                      padding: "4px 8px", fontSize: "10.5px", fontWeight: 700,
-                      borderRadius: 6,
-                      background: isDarkMode ? "rgba(16, 185, 129, 0.15)" : "rgba(16, 185, 129, 0.1)",
-                      border: "1px solid rgba(16, 185, 129, 0.3)",
-                      color: "#10b981", cursor: "pointer"
-                    }}
-                  >
-                    + Grant All
+                    Back (Esc)
                   </button>
                   <button
-                    onClick={clearAllDomains}
-                    title="Clear all selected privileges"
+                    onClick={saveDraft}
+                    disabled={listSelectedRights(activeSelection!).length === 0}
                     style={{
-                      padding: "4px 8px", fontSize: "10.5px", fontWeight: 700,
-                      borderRadius: 6,
-                      background: isDarkMode ? "rgba(239, 68, 68, 0.15)" : "rgba(239, 68, 68, 0.08)",
-                      border: "1px solid rgba(239, 68, 68, 0.3)",
-                      color: isDarkMode ? "#f87171" : "#b91c1c", cursor: "pointer"
+                      padding: "5px 16px",
+                      borderRadius: 8,
+                      fontSize: "11.5px",
+                      fontWeight: 800,
+                      background: "var(--color-primary, #01696F)",
+                      border: "none",
+                      color: "#ffffff",
+                      cursor: listSelectedRights(activeSelection!).length === 0 ? "not-allowed" : "pointer",
+                      boxShadow: "0 2px 6px rgba(1, 105, 111, 0.35)",
+                      opacity: listSelectedRights(activeSelection!).length === 0 ? 0.6 : 1
                     }}
                   >
-                    Clear All
+                    Save Privileges →
                   </button>
                 </div>
-
-                {/* Count badge */}
-                <span style={{
-                  fontSize: "11px", fontWeight: 800,
-                  padding: "3px 9px", borderRadius: 999,
-                  background: isDarkMode ? "rgba(79, 152, 163, 0.2)" : "rgba(1, 105, 111, 0.10)",
-                  color: "var(--color-primary, #01696F)",
-                  border: isDarkMode ? "1px solid rgba(79, 152, 163, 0.35)" : "1px solid rgba(1, 105, 111, 0.22)"
-                }}>
-                  {listSelectedRights(activeSelection!).length} rights selected
-                </span>
-
-                {/* Back & Save */}
-                <button
-                  onClick={closeEditor}
-                  style={{
-                    padding: "5px 12px",
-                    borderRadius: 8,
-                    fontSize: "11.5px",
-                    fontWeight: 700,
-                    background: isDarkMode ? "rgba(255, 255, 255, 0.06)" : "#ffffff",
-                    border: isDarkMode ? "1px solid rgba(255, 255, 255, 0.15)" : "1px solid var(--color-border)",
-                    color: "var(--color-text)",
-                    cursor: "pointer"
-                  }}
-                  title="Close editor and return to matrix (Esc)"
-                >
-                  Back (Esc)
-                </button>
-                <button
-                  onClick={saveDraft}
-                  disabled={listSelectedRights(activeSelection!).length === 0}
-                  style={{
-                    padding: "5px 16px",
-                    borderRadius: 8,
-                    fontSize: "11.5px",
-                    fontWeight: 800,
-                    background: "var(--color-primary, #01696F)",
-                    border: "none",
-                    color: "#ffffff",
-                    cursor: listSelectedRights(activeSelection!).length === 0 ? "not-allowed" : "pointer",
-                    boxShadow: "0 2px 6px rgba(1, 105, 111, 0.35)",
-                    opacity: listSelectedRights(activeSelection!).length === 0 ? 0.6 : 1
-                  }}
-                >
-                  Save Privileges →
-                </button>
               </div>
-            </div>
 
-            {/* Fluid Auto-Fitting Grid: NO Horizontal Scrolling on small PC screens, smooth vertical flow */}
-            <div
-              style={{
-                flex: 1,
-                minHeight: 0,
-                overflowY: "auto",
-                overflowX: "hidden",
-                paddingRight: 4,
-                width: "100%",
-                boxSizing: "border-box"
-              }}
-            >
+              {/* Fluid Auto-Fitting Grid: NO Horizontal Scrolling on small PC screens, smooth vertical flow */}
               <div
                 style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))",
-                  gap: 10,
+                  flex: 1,
+                  minHeight: 0,
+                  overflowY: "auto",
+                  overflowX: "hidden",
+                  paddingRight: 4,
                   width: "100%",
                   boxSizing: "border-box"
                 }}
               >
-                {DOMAIN_CATALOG.map((domain) => {
-                  const rightOptions = getDomainRightOptions(domain.slug);
-                  const enabled = activeSelection![domain.slug] ?? new Set<string>();
-                  const selectedCount = countSelectedRightOptions(activeSelection!, domain.slug);
-                  const allSelected = rightOptions.length > 0 && selectedCount === rightOptions.length;
-                  const ratio = selectedCount / Math.max(rightOptions.length, 1);
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))",
+                    gap: 10,
+                    width: "100%",
+                    boxSizing: "border-box"
+                  }}
+                >
+                  {DOMAIN_CATALOG.map((domain) => {
+                    const rightOptions = getDomainRightOptions(domain.slug);
+                    const enabled = activeSelection![domain.slug] ?? new Set<string>();
+                    const selectedCount = countSelectedRightOptions(activeSelection!, domain.slug);
+                    const allSelected = rightOptions.length > 0 && selectedCount === rightOptions.length;
+                    const ratio = selectedCount / Math.max(rightOptions.length, 1);
 
-                  return (
-                    <div
-                      key={domain.slug}
-                      style={{
-                        ...editorCardStyle,
-                        display: "flex",
-                        flexDirection: "column",
-                        justifyContent: "space-between",
-                        padding: "10px",
-                        minWidth: 0,
-                        boxSizing: "border-box",
-                        border: selectedCount > 0
-                          ? (isDarkMode ? "1px solid rgba(79, 152, 163, 0.35)" : "1px solid rgba(1, 105, 111, 0.25)")
-                          : editorCardStyle.border
-                      }}
-                    >
-                      {/* Card Header: Domain Icon, Title, and Select All quick button */}
-                      <div style={{ marginBottom: 8 }}>
-                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 4, marginBottom: 4 }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-                            <span style={{ fontSize: 15, flexShrink: 0 }}>{domain.emoji}</span>
-                            <span style={{
-                              fontSize: 11.5,
-                              fontWeight: 700,
-                              color: "var(--color-text)",
-                              lineHeight: 1.2,
-                              whiteSpace: "nowrap",
-                              overflow: "hidden",
-                              textOverflow: "ellipsis"
-                            }} title={domain.name}>
-                              {domain.name}
-                            </span>
-                          </div>
-                          <button
-                            onClick={() => toggleAllInDomain(domain.slug)}
-                            style={{
-                              fontSize: "9.5px",
-                              fontWeight: 700,
-                              padding: "2px 5px",
-                              borderRadius: 4,
-                              background: allSelected
-                                ? (isDarkMode ? "rgba(239, 68, 68, 0.15)" : "rgba(239, 68, 68, 0.08)")
-                                : (isDarkMode ? "rgba(79, 152, 163, 0.2)" : "rgba(1, 105, 111, 0.08)"),
-                              color: allSelected
-                                ? (isDarkMode ? "#f87171" : "#b91c1c")
-                                : "var(--color-primary, #01696F)",
-                              border: "none",
-                              cursor: "pointer",
-                              whiteSpace: "nowrap",
-                              flexShrink: 0
-                            }}
-                            title={allSelected ? "Deselect all rights in this domain" : "Select all rights in this domain"}
-                          >
-                            {allSelected ? "Clear" : "All"}
-                          </button>
-                        </div>
-
-                        {/* Domain Progress Bar & Count */}
-                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
-                          <span style={{ fontSize: "10px", color: "var(--color-text-muted)", fontWeight: 600 }}>
-                            {selectedCount}/{rightOptions.length} active
-                          </span>
-                          {selectedCount > 0 && (
-                            <span style={{ fontSize: "9.5px", fontWeight: 700, color: allSelected ? "#10b981" : "var(--color-primary)" }}>
-                              {Math.round(ratio * 100)}%
-                            </span>
-                          )}
-                        </div>
-                        <div style={{
-                          width: "100%", height: 3,
-                          borderRadius: 2,
-                          background: isDarkMode ? "rgba(255, 255, 255, 0.08)" : "rgba(0, 0, 0, 0.06)",
-                          overflow: "hidden"
-                        }}>
-                          <div style={{
-                            width: `${ratio * 100}%`,
-                            height: "100%",
-                            background: allSelected ? "#10b981" : "var(--color-primary, #01696F)",
-                            transition: "width 0.2s ease"
-                          }} />
-                        </div>
-                      </div>
-
-                      {/* Checkbox Rows */}
-                      <div style={{ display: "grid", gap: 4, flex: 1 }}>
-                        {rightOptions.map((option) => {
-                          const checked = option.rights.every((right) => enabled.has(right));
-                          return (
-                            <label
-                              key={option.label}
+                    return (
+                      <div
+                        key={domain.slug}
+                        style={{
+                          ...editorCardStyle,
+                          display: "flex",
+                          flexDirection: "column",
+                          justifyContent: "space-between",
+                          padding: "10px",
+                          minWidth: 0,
+                          boxSizing: "border-box",
+                          border: selectedCount > 0
+                            ? (isDarkMode ? "1px solid rgba(79, 152, 163, 0.35)" : "1px solid rgba(1, 105, 111, 0.25)")
+                            : editorCardStyle.border
+                        }}
+                      >
+                        {/* Card Header: Domain Icon, Title, and Select All quick button */}
+                        <div style={{ marginBottom: 8 }}>
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 4, marginBottom: 4 }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                              <span style={{ fontSize: 15, flexShrink: 0 }}>{domain.emoji}</span>
+                              <span style={{
+                                fontSize: 11.5,
+                                fontWeight: 700,
+                                color: "var(--color-text)",
+                                lineHeight: 1.2,
+                                whiteSpace: "nowrap",
+                                overflow: "hidden",
+                                textOverflow: "ellipsis"
+                              }} title={domain.name}>
+                                {domain.name}
+                              </span>
+                            </div>
+                            <button
+                              onClick={() => toggleAllInDomain(domain.slug)}
                               style={{
-                                display: "flex",
-                                alignItems: "center",
-                                gap: 6,
-                                padding: "4px 7px",
-                                borderRadius: 7,
-                                border: checked
-                                  ? (isDarkMode ? "1px solid rgba(79, 152, 163, 0.45)" : "1px solid rgba(1, 105, 111, 0.25)")
-                                  : (isDarkMode ? "1px solid rgba(255, 255, 255, 0.08)" : "1px solid rgba(148, 163, 184, 0.22)"),
-                                background: checked
-                                  ? (isDarkMode ? "rgba(79, 152, 163, 0.18)" : "rgba(1, 105, 111, 0.06)")
-                                  : (isDarkMode ? "rgba(255, 255, 255, 0.02)" : "rgba(255, 255, 255, 0.8)"),
+                                fontSize: "9.5px",
+                                fontWeight: 700,
+                                padding: "2px 5px",
+                                borderRadius: 4,
+                                background: allSelected
+                                  ? (isDarkMode ? "rgba(239, 68, 68, 0.15)" : "rgba(239, 68, 68, 0.08)")
+                                  : (isDarkMode ? "rgba(79, 152, 163, 0.2)" : "rgba(1, 105, 111, 0.08)"),
+                                color: allSelected
+                                  ? (isDarkMode ? "#f87171" : "#b91c1c")
+                                  : "var(--color-primary, #01696F)",
+                                border: "none",
                                 cursor: "pointer",
-                                minHeight: 24,
-                                transition: "all 0.12s ease",
+                                whiteSpace: "nowrap",
+                                flexShrink: 0
                               }}
+                              title={allSelected ? "Deselect all rights in this domain" : "Select all rights in this domain"}
                             >
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() => toggleRight(domain.slug, option.rights)}
-                                style={{ width: 13, height: 13, accentColor: "var(--color-primary, #01696F)", flexShrink: 0, cursor: "pointer" }}
-                              />
-                              <div style={{ flex: 1, minWidth: 0 }}>
-                                <div style={{
-                                  fontSize: "10.5px",
-                                  fontWeight: checked ? 700 : 500,
-                                  color: checked ? "var(--color-text)" : "var(--color-text-muted)",
-                                  lineHeight: 1.25,
-                                  wordBreak: "break-word"
-                                }} title={option.label}>
-                                  {option.label}
+                              {allSelected ? "Clear" : "All"}
+                            </button>
+                          </div>
+
+                          {/* Domain Progress Bar & Count */}
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
+                            <span style={{ fontSize: "10px", color: "var(--color-text-muted)", fontWeight: 600 }}>
+                              {selectedCount}/{rightOptions.length} active
+                            </span>
+                            {selectedCount > 0 && (
+                              <span style={{ fontSize: "9.5px", fontWeight: 700, color: allSelected ? "#10b981" : "var(--color-primary)" }}>
+                                {Math.round(ratio * 100)}%
+                              </span>
+                            )}
+                          </div>
+                          <div style={{
+                            width: "100%", height: 3,
+                            borderRadius: 2,
+                            background: isDarkMode ? "rgba(255, 255, 255, 0.08)" : "rgba(0, 0, 0, 0.06)",
+                            overflow: "hidden"
+                          }}>
+                            <div style={{
+                              width: `${ratio * 100}%`,
+                              height: "100%",
+                              background: allSelected ? "#10b981" : "var(--color-primary, #01696F)",
+                              transition: "width 0.2s ease"
+                            }} />
+                          </div>
+                        </div>
+
+                        {/* Checkbox Rows */}
+                        <div style={{ display: "grid", gap: 4, flex: 1 }}>
+                          {rightOptions.map((option) => {
+                            const checked = option.rights.every((right) => enabled.has(right));
+                            return (
+                              <label
+                                key={option.label}
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: 6,
+                                  padding: "4px 7px",
+                                  borderRadius: 7,
+                                  border: checked
+                                    ? (isDarkMode ? "1px solid rgba(79, 152, 163, 0.45)" : "1px solid rgba(1, 105, 111, 0.25)")
+                                    : (isDarkMode ? "1px solid rgba(255, 255, 255, 0.08)" : "1px solid rgba(148, 163, 184, 0.22)"),
+                                  background: checked
+                                    ? (isDarkMode ? "rgba(79, 152, 163, 0.18)" : "rgba(1, 105, 111, 0.06)")
+                                    : (isDarkMode ? "rgba(255, 255, 255, 0.02)" : "rgba(255, 255, 255, 0.8)"),
+                                  cursor: "pointer",
+                                  minHeight: 24,
+                                  transition: "all 0.12s ease",
+                                }}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => toggleRight(domain.slug, option.rights)}
+                                  style={{ width: 13, height: 13, accentColor: "var(--color-primary, #01696F)", flexShrink: 0, cursor: "pointer" }}
+                                />
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                  <div style={{
+                                    fontSize: "10.5px",
+                                    fontWeight: checked ? 700 : 500,
+                                    color: checked ? "var(--color-text)" : "var(--color-text-muted)",
+                                    lineHeight: 1.25,
+                                    wordBreak: "break-word"
+                                  }} title={option.label}>
+                                    {option.label}
+                                  </div>
                                 </div>
-                              </div>
-                            </label>
-                          );
-                        })}
+                              </label>
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
             </div>
-          </div>
-        )
-      )}
+          )
+        )}
       </div>
     </div>
   );

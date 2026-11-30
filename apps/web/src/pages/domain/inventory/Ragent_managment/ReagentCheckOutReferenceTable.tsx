@@ -7,7 +7,7 @@ export function ReagentCheckOutReferenceTable() {
     queryKey: ["reagent-checkout-movements"],
     queryFn: async () => {
       const resp = await apiClient.get("/domains/reagent-inventory/movements", {
-        params: { type: "CHECK_OUT", limit: 100 },
+        params: { type: "CHECK_OUT", all: "true" },
       });
       return resp.data as { data: any[]; total: number };
     },

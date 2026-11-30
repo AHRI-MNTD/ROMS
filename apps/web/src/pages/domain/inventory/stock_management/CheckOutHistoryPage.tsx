@@ -3,10 +3,11 @@ import { CheckOutReferenceTable } from "./CheckOutReferenceTable";
 
 export default function CheckOutHistoryPage() {
   return (
-    <div style={{ display: "grid", gap: 16 }}>
-      {/* Header Banner */}
+    <div style={{ display: "flex", flexDirection: "column", height: "calc(100vh - 140px)", minHeight: 450, gap: 12 }}>
+      {/* Header Banner - Static at top */}
       <div
         style={{
+          flexShrink: 0,
           padding: 18,
           borderRadius: "var(--radius)",
           border: "1px solid var(--color-primary-highlight)",
@@ -48,8 +49,10 @@ export default function CheckOutHistoryPage() {
         </div>
       </div>
 
-      {/* Shared Check-Out Reference Table */}
-      <CheckOutReferenceTable />
+      {/* Shared Check-Out Reference Table - Fits remaining screen height, scrollable data, no pagination */}
+      <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+        <CheckOutReferenceTable isSticky={false} height="100%" />
+      </div>
     </div>
   );
 }

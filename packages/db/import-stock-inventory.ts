@@ -71,7 +71,9 @@ const AUTHORITATIVE_PROJECTS = [
   "DRIVAX",
   "EMAGEN",
   "Gov't",
-  "HAMMS",
+  "HAMMS (Parasite)",
+  "HAMMS (Vector)",
+  "HAMMS (Common)",
   "INDIE",
   "INDIE2",
   "MNTD",
@@ -95,28 +97,39 @@ function normalizeProject(raw: unknown): string {
   const str = String(raw).trim();
   if (!str) return "MNTD";
 
-  if ((AUTHORITATIVE_PROJECTS as readonly string[]).includes(str)) {
-    return str;
+  const lower = str.toLowerCase();
+
+  // HAMMS sub-classifications
+  if (lower.includes("hamms") && (lower.includes("parasite") || lower.includes("paracite"))) {
+    return "HAMMS (Parasite)";
+  }
+  if (lower.includes("hamms") && lower.includes("vector")) {
+    return "HAMMS (Vector)";
+  }
+  if (lower.includes("hamms") && lower.includes("common")) {
+    return "HAMMS (Common)";
+  }
+  if (lower.includes("parasite") || lower.includes("paracite")) {
+    return "HAMMS (Parasite)";
   }
 
-  const lower = str.toLowerCase();
-  if (lower === "anostep") return "AnoSTEP";
-  if (lower === "drivax") return "DRIVAX";
-  if (lower === "pvstatem") return "PvSTATEM";
-  if (lower.includes("pvstatem")) return "PvSTATEM";
+  // Exact match with AUTHORITATIVE_PROJECTS
+  const exact = (AUTHORITATIVE_PROJECTS as readonly string[]).find((p) => p.toLowerCase() === lower);
+  if (exact) return exact;
+
   if (lower.includes("anostep")) return "AnoSTEP";
+  if (lower.includes("drivax")) return "DRIVAX";
+  if (lower.includes("pvstatem")) return "PvSTATEM";
   if (lower === "gevernment" || lower === "government" || lower === "gov't" || lower === "govt") return "Gov't";
-  if (lower.includes("hamms")) return "HAMMS";
   if (lower.includes("cdc")) return "CDC";
   if (lower === "optivivax") return "OptiVivax";
   if (lower === "tes2021") return "TES2021";
   if (lower === "tes2023") return "TES2023";
+  if (lower === "tmda" || lower.includes("tmda")) return "TMDA";
   if (lower === "urbanmalaria") return "UrbanMalaria";
   if (lower === "stephbio") return "StephBio";
   if (lower === "stephcolonoy" || lower === "stephcolony") return "StephColonoy";
-
-  const match = AUTHORITATIVE_PROJECTS.find((p) => p.toLowerCase() === lower);
-  if (match) return match;
+  if (lower === "hamms") return "HAMMS (Common)";
 
   return "MNTD";
 }
@@ -173,13 +186,23 @@ async function main() {
       const sheets = google.sheets({ version: "v4", auth });
       const spreadsheetId = process.env.GOOGLE_SHEETS_SPREADSHEET_ID || "1nwLTyUZPav5dOdzejqOWSxVWA1SzWSTsz8ioAPiQkJI";
 
-      const [inRes, outRes] = await Promise.all([
+      const [inRes, outRes, currRes, projRes, catRes, unitRes, staffRes] = await Promise.all([
         sheets.spreadsheets.values.get({ spreadsheetId, range: "'Check-in'!A2:K1000" }),
         sheets.spreadsheets.values.get({ spreadsheetId, range: "'Check-out'!A2:K2000" }),
+        sheets.spreadsheets.values.get({ spreadsheetId, range: "'Current Inventory'!A2:I1000" }),
+        sheets.spreadsheets.values.get({ spreadsheetId, range: "'Project'!A1:A200" }).catch(() => ({ data: { values: [] } })),
+        sheets.spreadsheets.values.get({ spreadsheetId, range: "'Category'!A1:A200" }).catch(() => ({ data: { values: [] } })),
+        sheets.spreadsheets.values.get({ spreadsheetId, range: "'Unit of Measure (UoM)'!A1:A200" }).catch(() => ({ data: { values: [] } })),
+        sheets.spreadsheets.values.get({ spreadsheetId, range: "'Staff'!A1:A200" }).catch(() => ({ data: { values: [] } })),
       ]);
 
       const gIn = inRes.data.values || [];
       const gOut = outRes.data.values || [];
+      const gCurr = currRes.data.values || [];
+      const gProj = (projRes as any)?.data?.values || [];
+      const gCat = (catRes as any)?.data?.values || [];
+      const gUnit = (unitRes as any)?.data?.values || [];
+      const gStaff = (staffRes as any)?.data?.values || [];
 
       if (gIn.length > 0) {
         checkInRows = gIn.map((r) => ({
@@ -212,9 +235,39 @@ async function main() {
           Remark: r[10] || "",
         }));
       }
-      console.log(`  ✓ Pulled ${checkInRows.length} Check-ins and ${checkOutRows.length} Check-outs directly from Google Sheets!`);
+
+      if (gCurr.length > 0) {
+        currentInvRows = gCurr.map((r) => ({
+          Code_No: r[0] || "",
+          Item_Description: r[1] || "",
+          Category: r[2] || "",
+          Unit: r[3] || "",
+          Check_In_Total: r[4] || 0,
+          Check_Out_Total: r[5] || 0,
+          Balance: r[6] || 0,
+          Min_Threshold: r[7] || 5,
+        }));
+      }
+
+      if (gProj.length > 0 || gCat.length > 0 || gUnit.length > 0 || gStaff.length > 0) {
+        const liveMasterRows: any[] = [];
+        const mMax = Math.max(gProj.length, gCat.length, gUnit.length, gStaff.length);
+        for (let idx = 0; idx < mMax; idx++) {
+          liveMasterRows.push({
+            Projects: gProj[idx]?.[0] || "",
+            Categories: gCat[idx]?.[0] || "",
+            Units: gUnit[idx]?.[0] || "",
+            Staff: gStaff[idx]?.[0] || "",
+          });
+        }
+        if (liveMasterRows.length > 0) {
+          masterRows = liveMasterRows;
+        }
+      }
+
+      console.log(`  ✓ Pulled ${checkInRows.length} Check-ins, ${checkOutRows.length} Check-outs, and live Master Data directly from Google Sheets!`);
     } catch (gErr: any) {
-      console.warn("  ⚠️ Failed to pull from live Google Sheets, falling back to local CSVs:", gErr.message);
+      console.warn("  ⚠️ Failed to pull from live Google Sheets, falling back to local datasets:", gErr.message);
     }
   }
 

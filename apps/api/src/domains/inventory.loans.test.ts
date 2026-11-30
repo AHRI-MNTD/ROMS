@@ -153,13 +153,21 @@ describe("Inter-Project Item Loans - RBAC & Business Rules", () => {
     expect(isUserApproverForProject(migbaru, "HAMMS Vector")).toBe(false);
     expect(isUserApproverForProject(unrelatedUser, "HAMMS Vector")).toBe(false);
 
-    // HAMMS Parasite: Approver should be either Migbaru or Alemayehu
-    expect(getApproverForProjectFallback("HAMMS Parasite")).toContain("Migbaru Kefallew");
-    expect(getApproverForProjectFallback("HAMMS Parasite")).toContain("Alemayehu Godana");
+    // HAMMS Parasite: Approver should be Alemayehu Godana
+    expect(getApproverForProjectFallback("HAMMS Parasite")).toBe("Alemayehu Godana");
     expect(isUserApproverForProject(alemayehu, "HAMMS Parasite")).toBe(true);
-    expect(isUserApproverForProject(migbaru, "HAMMS Parasite")).toBe(true);
     expect(isUserApproverForProject(assalif, "HAMMS Parasite")).toBe(false);
     expect(isUserApproverForProject(unrelatedUser, "HAMMS Parasite")).toBe(false);
+
+    // HAMMS Common: Approver should be either Alemayehu Godana or Assalif Demissew
+    expect(getApproverForProjectFallback("HAMMS (Common)")).toContain("Alemayehu Godana");
+    expect(getApproverForProjectFallback("HAMMS (Common)")).toContain("Assalif Demissew");
+    expect(isUserApproverForProject(alemayehu, "HAMMS (Common)")).toBe(true);
+    expect(isUserApproverForProject(assalif, "HAMMS (Common)")).toBe(true);
+
+    // Project TMDA: Approver should be Migbaru
+    expect(getApproverForProjectFallback("TMDA")).toContain("Migbaru");
+    expect(isUserApproverForProject(migbaru, "TMDA")).toBe(true);
 
     // Other projects
     expect(isUserApproverForProject(alemayehu, "TES")).toBe(true);
