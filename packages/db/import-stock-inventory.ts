@@ -14,10 +14,25 @@ function parseCleanNumber(val: unknown): number {
   return Number.isFinite(num) ? Math.round(num) : 0;
 }
 
+function parseCleanFloat(val: unknown): number | null {
+  if (val === null || val === undefined) return null;
+  let str = String(val).trim();
+  if (!str || str === "-" || str.toUpperCase() === "NA" || str.toUpperCase() === "N/A") return null;
+  if (/^\d+,\d{2}$/.test(str)) {
+    str = str.replace(",", ".");
+  } else {
+    str = str.replace(/,/g, "");
+  }
+  const match = str.match(/-?\d+(?:\.\d+)?/);
+  if (!match) return null;
+  const num = parseFloat(match[0]);
+  return Number.isFinite(num) ? num : null;
+}
+
 function parseCleanDate(val: unknown): Date | null {
   if (!val) return null;
   const str = String(val).trim();
-  if (!str) return null;
+  if (!str || str === "-" || str.toUpperCase() === "NA" || str.toUpperCase() === "N/A") return null;
 
   // Excel serial date code (e.g. 46157 -> May 15, 2026)
   if (typeof val === "number" || /^\d{5}$/.test(str)) {
@@ -32,25 +47,85 @@ function parseCleanDate(val: unknown): Date | null {
 
   // Format: "2027" or "2028"
   if (/^\d{4}$/.test(str)) {
-    return new Date(`${str}-12-31T23:59:59.000Z`);
+    const year = parseInt(str, 10);
+    if (year >= 1990 && year <= 2100) {
+      return new Date(Date.UTC(year, 11, 31, 12, 0, 0));
+    }
   }
 
-  // Format: "MM-YYYY" (e.g. "02-2027", "09-2027")
+  // Format: "YYYY-MM" or "YYYY-M" (e.g. "2029-08", "2025-7")
+  const yyyymm = str.match(/^(\d{4})-(\d{1,2})$/);
+  if (yyyymm) {
+    const year = parseInt(yyyymm[1], 10);
+    const month = parseInt(yyyymm[2], 10);
+    if (month >= 1 && month <= 12 && year >= 1990 && year <= 2100) {
+      const lastDay = new Date(year, month, 0).getDate();
+      return new Date(Date.UTC(year, month - 1, lastDay, 12, 0, 0));
+    }
+  }
+
+  // Format: "YYYY-MM-DD"
+  const yyyymmdd = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (yyyymmdd) {
+    const year = parseInt(yyyymmdd[1], 10);
+    const month = parseInt(yyyymmdd[2], 10);
+    const day = parseInt(yyyymmdd[3], 10);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31 && year >= 1990 && year <= 2100) {
+      return new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+    }
+  }
+
+  // Format: "MM-YYYY" or "M-YYYY" (e.g. "02-2027", "09-2027", "9-2029")
   const mmyyyy = str.match(/^(\d{1,2})-(\d{4})$/);
   if (mmyyyy) {
     const month = parseInt(mmyyyy[1], 10);
     const year = parseInt(mmyyyy[2], 10);
-    const lastDay = new Date(year, month, 0).getDate();
-    return new Date(Date.UTC(year, month - 1, lastDay, 23, 59, 59));
+    if (month >= 1 && month <= 12 && year >= 1990 && year <= 2100) {
+      const lastDay = new Date(year, month, 0).getDate();
+      return new Date(Date.UTC(year, month - 1, lastDay, 12, 0, 0));
+    }
   }
 
-  // Format: "M/D/YYYY" (e.g. "5/6/2026", "5/15/2026")
+  // Format: "D-M-YYYY" or "M-D-YYYY" with hyphens (e.g. "30-9-2025", "7-20-2027", "9-24-2025")
+  const dmyDash = str.match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/);
+  if (dmyDash) {
+    const p1 = parseInt(dmyDash[1], 10);
+    const p2 = parseInt(dmyDash[2], 10);
+    const year = parseInt(dmyDash[3], 10);
+    if (year >= 1990 && year <= 2100) {
+      const month = p1 > 12 ? p2 : p1;
+      const day = p1 > 12 ? p1 : p2;
+      if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+        return new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+      }
+    }
+  }
+
+  // Format: "M/D/YYYY" or "D/M/YYYY" (e.g. "5/6/2026", "5/15/2026", "6/29/2028")
   const mdy = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (mdy) {
-    const month = parseInt(mdy[1], 10);
-    const day = parseInt(mdy[2], 10);
+    const p1 = parseInt(mdy[1], 10);
+    const p2 = parseInt(mdy[2], 10);
     const year = parseInt(mdy[3], 10);
-    return new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+    if (year >= 1990 && year <= 2100) {
+      const month = p1 > 12 ? p2 : p1;
+      const day = p1 > 12 ? p1 : p2;
+      if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+        return new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+      }
+    }
+  }
+
+  // Format: "MAR 2029", "May 2026"
+  const monthNameMatch = str.match(/^([A-Za-z]+)\s+(\d{4})$/);
+  if (monthNameMatch) {
+    const parsedMonth = new Date(`${monthNameMatch[1]} 1, ${monthNameMatch[2]} UTC`);
+    if (!Number.isNaN(parsedMonth.valueOf())) {
+      const year = parsedMonth.getUTCFullYear();
+      const month = parsedMonth.getUTCMonth() + 1;
+      const lastDay = new Date(year, month, 0).getDate();
+      return new Date(Date.UTC(year, month - 1, lastDay, 12, 0, 0));
+    }
   }
 
   // Standard parse (handles "Wed, May 13, 2026", "Mon, May 4, 2026", ISO, etc.)
@@ -187,7 +262,7 @@ async function main() {
       const spreadsheetId = process.env.GOOGLE_SHEETS_SPREADSHEET_ID || "1nwLTyUZPav5dOdzejqOWSxVWA1SzWSTsz8ioAPiQkJI";
 
       const [inRes, outRes, currRes, projRes, catRes, unitRes, staffRes] = await Promise.all([
-        sheets.spreadsheets.values.get({ spreadsheetId, range: "'Check-in'!A2:K1000" }),
+        sheets.spreadsheets.values.get({ spreadsheetId, range: "'Check-in'!A2:M1000" }),
         sheets.spreadsheets.values.get({ spreadsheetId, range: "'Check-out'!A2:K2000" }),
         sheets.spreadsheets.values.get({ spreadsheetId, range: "'Current Inventory'!A2:I1000" }),
         sheets.spreadsheets.values.get({ spreadsheetId, range: "'Project'!A1:A200" }).catch(() => ({ data: { values: [] } })),
@@ -205,19 +280,23 @@ async function main() {
       const gStaff = (staffRes as any)?.data?.values || [];
 
       if (gIn.length > 0) {
-        checkInRows = gIn.map((r) => ({
-          Code_No: r[0] || "",
-          Barcode: r[1] || "",
-          Item_Description: r[2] || "",
-          Quantity: r[3] || 0,
-          Unit: r[4] || "",
-          Unit_Description: r[5] || "",
-          Category: r[6] || "",
-          Project: r[7] || "",
-          Date_Received: r[8] || "",
-          Expiry_Date: r[9] || "",
-          Remark: r[10] || "",
-        }));
+        checkInRows = gIn
+          .map((r) => ({
+            Code_No: r[0] || "",
+            Barcode: r[1] || "",
+            Item_Description: r[2] || "",
+            Quantity: r[3] || 0,
+            Unit: r[4] || "",
+            Unit_Description: r[5] || "",
+            Category: r[6] || "",
+            Project: r[7] || "",
+            Date_Received: r[8] || "",
+            Expiry_Date: r[9] || "",
+            Unit_Price: r[10] || "",
+            Total_Price: r[11] || "",
+            Remark: r[12] || "",
+          }))
+          .filter((r) => String(r.Code_No).trim() !== "" && String(r.Item_Description).trim() !== "");
       }
 
       if (gOut.length > 0) {
@@ -346,21 +425,25 @@ async function main() {
     checkInByCode.set(code, r);
   }
 
-  // 3. Insert all 498 StockItems from Check-in
-  console.log("\n📥 Step 3: Importing 498 Stock Items and initial Check-in movements...");
+  // 3. Insert all StockItems from Check-in (skip empty placeholder rows)
+  console.log("\n📥 Step 3: Importing Stock Items and Check-in movements...");
   let createdItemsCount = 0;
   let createdMovementsCount = 0;
 
   for (const row of checkInRows) {
     const code = (row.Code_No || "").trim();
-    if (!code) continue;
+    const rawName = (row.Item_Description || "").trim();
+    if (!code || !rawName) continue;
 
-    const name = (row.Item_Description || "Unnamed Item").trim();
+    const name = rawName;
     const barcode = (row.Barcode || code).trim();
     const category = (row.Category || "General").trim() || "General";
     const unit = (row.Unit || "units").trim() || "units";
+    const unitDescription = (row.Unit_Description || "").trim() || null;
     const project = normalizeProject(row.Project);
     const qtyIn = parseCleanNumber(row.Quantity);
+    const unitPrice = parseCleanFloat(row.Unit_Price);
+    const totalPrice = parseCleanFloat(row.Total_Price);
     const dateReceived = parseCleanDate(row.Date_Received) || new Date("2026-05-15T10:00:00.000Z");
     const expiryDate = parseCleanDate(row.Expiry_Date);
     const remark = (row.Remark || "").trim() || "Initial stock check-in";
@@ -375,6 +458,7 @@ async function main() {
           quantity: newQty,
           checkInTotal: newCheckIn,
           balancePercent: newCheckIn > 0 ? (newQty / newCheckIn) * 100 : 0,
+          expiryDate: expiryDate && (!stockItem.expiryDate || expiryDate < stockItem.expiryDate) ? expiryDate : stockItem.expiryDate,
         },
       });
       stockItem = { ...updated, owningProject: stockItem.owningProject };
@@ -408,6 +492,11 @@ async function main() {
         movementType: "CHECK_IN",
         quantity: qtyIn,
         requestedQuantity: qtyIn,
+        unit: unit,
+        unitDescription: unitDescription,
+        unitPrice: unitPrice,
+        totalPrice: totalPrice,
+        checkInMode: "New",
         projectFor: project,
         destination: project,
         status: "APPROVED",
@@ -436,6 +525,8 @@ async function main() {
     }
 
     const qtyOut = parseCleanNumber(row.Quantity);
+    const unitOut = (row.Unit || item.unit || "units").trim() || "units";
+    const unitDescOut = (row.Unit_Description || "").trim() || null;
     const dateRequested = parseCleanDate(row.Date_Requested) || new Date("2026-05-04T10:00:00.000Z");
     const requestedBy = toTitleCase(row.Requested_By || "Staff Member");
     // If Project_For is blank, inherit the item's owning project (e.g. AnoSTEP, TMDA)
@@ -449,6 +540,8 @@ async function main() {
         movementType: "CHECK_OUT",
         quantity: qtyOut,
         requestedQuantity: qtyOut,
+        unit: unitOut,
+        unitDescription: unitDescOut,
         requestedBy: requestedBy,
         requestedFor: requestedBy,
         recipient: requestedBy,

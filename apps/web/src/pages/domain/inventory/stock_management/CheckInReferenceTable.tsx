@@ -50,19 +50,23 @@ export function CheckInReferenceTable({ height, isSticky = false }: CheckInRefer
 
     let result = checkInMovementsData.data.filter((row) => {
       const sku = (row.stockItem?.sku ?? "").toLowerCase();
+      const barcode = (row.stockItem?.barcode ?? "").toLowerCase();
       const name = (row.stockItem?.name ?? "").toLowerCase();
       const category = (row.stockItem?.category ?? "General").toLowerCase();
       const project = (row.projectFor ?? "").toLowerCase();
       const remark = (row.remark ?? "").toLowerCase();
+      const currency = (row.currency ?? "").toLowerCase();
       const query = searchQuery.trim().toLowerCase();
 
       const matchesSearch =
         !query ||
         sku.includes(query) ||
+        barcode.includes(query) ||
         name.includes(query) ||
         category.includes(query) ||
         project.includes(query) ||
-        remark.includes(query);
+        remark.includes(query) ||
+        currency.includes(query);
 
       const matchesCategory =
         categoryFilter === "all" ||
@@ -254,20 +258,23 @@ export function CheckInReferenceTable({ height, isSticky = false }: CheckInRefer
             borderRadius: 8,
           }}
         >
-          <table style={{ width: "100%", minWidth: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
+          <table style={{ width: "100%", minWidth: 1380, borderCollapse: "collapse", tableLayout: "fixed" }}>
             <colgroup>
-              <col style={{ width: "9%" }} />
-              <col style={{ width: "9%" }} />
-              <col style={{ width: "18%" }} />
-              <col style={{ width: "6%" }} />
+              <col style={{ width: "7%" }} />
+              <col style={{ width: "7%" }} />
+              <col style={{ width: "15%" }} />
               <col style={{ width: "5%" }} />
+              <col style={{ width: "4.5%" }} />
               <col style={{ width: "5%" }} />
-              <col style={{ width: "10%" }} />
-              <col style={{ width: "10%" }} />
-              <col style={{ width: "10%" }} />
               <col style={{ width: "8%" }} />
+              <col style={{ width: "6.5%" }} />
+              <col style={{ width: "5.5%" }} />
+              <col style={{ width: "7%" }} />
+              <col style={{ width: "7%" }} />
               <col style={{ width: "8%" }} />
-              <col style={{ width: "12%" }} />
+              <col style={{ width: "6.5%" }} />
+              <col style={{ width: "6.5%" }} />
+              <col style={{ width: "6.5%" }} />
             </colgroup>
             <thead>
               <tr style={{ position: "sticky", top: 0, zIndex: 3, background: "var(--color-surface-2)" }}>
@@ -310,6 +317,15 @@ export function CheckInReferenceTable({ height, isSticky = false }: CheckInRefer
                       <th style={thStyle} title="Unit_Description">
                         Unit Desc
                       </th>
+                      <th style={{ ...thStyle, textAlign: "right" }} title="Unit Price">
+                        Unit Price
+                      </th>
+                      <th style={{ ...thStyle, textAlign: "center" }} title="Currency">
+                        Currency
+                      </th>
+                      <th style={{ ...thStyle, textAlign: "right" }} title="Total Price">
+                        Total Price
+                      </th>
                       <th style={thStyle} title="Category">
                         Category
                       </th>
@@ -333,13 +349,13 @@ export function CheckInReferenceTable({ height, isSticky = false }: CheckInRefer
             <tbody>
               {isLoading ? (
                 <tr>
-                  <td colSpan={12} style={{ padding: "10px", fontSize: "10px", color: "var(--color-text-muted)", textAlign: "center" }}>
+                  <td colSpan={15} style={{ padding: "10px", fontSize: "10px", color: "var(--color-text-muted)", textAlign: "center" }}>
                     Loading check-in history...
                   </td>
                 </tr>
               ) : filteredAndSortedMovements.length === 0 ? (
                 <tr>
-                  <td colSpan={12} style={{ padding: "10px", fontSize: "10px", color: "var(--color-text-muted)" }}>
+                  <td colSpan={15} style={{ padding: "10px", fontSize: "10px", color: "var(--color-text-muted)" }}>
                     No check-in history records available.
                   </td>
                 </tr>
@@ -354,13 +370,25 @@ export function CheckInReferenceTable({ height, isSticky = false }: CheckInRefer
                     textOverflow: "ellipsis",
                   };
                   const codeVal = row.stockItem?.sku ?? "—";
+                  const barcodeVal = row.stockItem?.barcode || row.stockItem?.sku || "—";
                   const descVal = row.stockItem?.name ?? "—";
-                  const unitVal = row.stockItem?.unit ?? "units";
-                  const unitDescVal = `${row.stockItem?.unit ?? "units"} per pack`;
+                  const modeVal = row.checkInMode ?? (row.remark && row.remark.includes("Opening stock") ? "New" : "Existing");
+                  const unitVal = row.unit || row.stockItem?.unit || "units";
+                  const unitDescVal = row.unitDescription || `${unitVal} per pack`;
+                  const unitPriceNum = row.unitPrice != null ? Number(row.unitPrice) : null;
+                  const totalPriceNum = row.totalPrice != null ? Number(row.totalPrice) : null;
+                  const unitPriceVal = unitPriceNum != null && Number.isFinite(unitPriceNum)
+                    ? unitPriceNum.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                    : "—";
+                  const currencyVal = row.currency || "—";
+                  const totalPriceVal = totalPriceNum != null && Number.isFinite(totalPriceNum)
+                    ? totalPriceNum.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                    : "—";
                   const catVal = row.stockItem?.category ?? "General";
                   const projVal = row.projectFor ?? "—";
                   const recDate = new Date(row.occurredAt).toLocaleDateString();
-                  const expDate = row.stockItem?.expiryDate ? new Date(row.stockItem.expiryDate).toLocaleDateString() : "—";
+                  const rawExp = row.expiryDate || row.stockItem?.expiryDate;
+                  const expDate = rawExp ? new Date(rawExp).toLocaleDateString() : "—";
                   const remarkVal = row.remark ?? "—";
 
                   return (
@@ -368,14 +396,14 @@ export function CheckInReferenceTable({ height, isSticky = false }: CheckInRefer
                       <td style={cellStyle} title={codeVal}>
                         {codeVal}
                       </td>
-                      <td style={cellStyle} title={codeVal}>
-                        {codeVal}
+                      <td style={cellStyle} title={barcodeVal}>
+                        {barcodeVal}
                       </td>
                       <td style={cellStyle} title={descVal}>
                         {descVal}
                       </td>
                       <td style={cellStyle}>
-                        {row.remark && row.remark.includes("Opening stock") ? "New" : "Existing"}
+                        {modeVal}
                       </td>
                       <td style={cellStyle}>{row.quantity}</td>
                       <td style={cellStyle} title={unitVal}>
@@ -383,6 +411,15 @@ export function CheckInReferenceTable({ height, isSticky = false }: CheckInRefer
                       </td>
                       <td style={cellStyle} title={unitDescVal}>
                         {unitDescVal}
+                      </td>
+                      <td style={{ ...cellStyle, textAlign: "right", fontWeight: unitPriceNum != null ? 600 : 400 }} title={unitPriceVal}>
+                        {unitPriceVal}
+                      </td>
+                      <td style={{ ...cellStyle, textAlign: "center", fontWeight: row.currency ? 600 : 400 }} title={currencyVal}>
+                        {currencyVal}
+                      </td>
+                      <td style={{ ...cellStyle, textAlign: "right", fontWeight: totalPriceNum != null ? 700 : 400, color: totalPriceNum != null ? "var(--color-text)" : "var(--color-text-muted)" }} title={totalPriceVal}>
+                        {totalPriceVal}
                       </td>
                       <td style={cellStyle} title={catVal}>
                         {catVal}

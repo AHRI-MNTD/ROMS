@@ -360,12 +360,13 @@ export function CheckOutReferenceTable({ height, isSticky = false }: CheckOutRef
                     textOverflow: "ellipsis",
                   };
                   const codeVal = row.stockItem?.sku ?? "—";
+                  const barcodeVal = row.stockItem?.barcode || row.stockItem?.sku || "—";
                   const descVal = row.stockItem?.name ?? "—";
-                  const unitVal = row.stockItem?.unit ?? "units";
-                  const unitDescVal = `${row.stockItem?.unit ?? "units"} per pack`;
+                  const unitVal = row.unit || row.stockItem?.unit || "units";
+                  const unitDescVal = row.unitDescription || `${unitVal} per pack`;
                   const catVal = row.stockItem?.category ?? "General";
                   const dateReqVal = new Date(row.occurredAt).toLocaleDateString();
-                  const reqByVal = row.requestedBy ?? "—";
+                  const reqByVal = row.recipient || row.requestedBy || "—";
                   const projVal = row.projectFor ?? "—";
                   const remarkVal = row.remark ?? "—";
 
@@ -374,8 +375,8 @@ export function CheckOutReferenceTable({ height, isSticky = false }: CheckOutRef
                       <td style={cellStyle} title={codeVal}>
                         {codeVal}
                       </td>
-                      <td style={cellStyle} title={codeVal}>
-                        {codeVal}
+                      <td style={cellStyle} title={barcodeVal}>
+                        {barcodeVal}
                       </td>
                       <td style={cellStyle} title={descVal}>
                         {descVal}

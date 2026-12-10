@@ -15,10 +15,25 @@ function parseCleanNumber(val: unknown): number {
   return Number.isFinite(num) ? Math.round(num) : 0;
 }
 
-function parseCleanDate(val: unknown): Date {
-  if (!val) return new Date();
+function parseCleanFloat(val: unknown): number | null {
+  if (val === null || val === undefined) return null;
+  let str = String(val).trim();
+  if (!str || str === "-" || str.toUpperCase() === "NA" || str.toUpperCase() === "N/A") return null;
+  if (/^\d+,\d{2}$/.test(str)) {
+    str = str.replace(",", ".");
+  } else {
+    str = str.replace(/,/g, "");
+  }
+  const match = str.match(/-?\d+(?:\.\d+)?/);
+  if (!match) return null;
+  const num = parseFloat(match[0]);
+  return Number.isFinite(num) ? num : null;
+}
+
+function parseCleanDateNullable(val: unknown): Date | null {
+  if (!val) return null;
   const str = String(val).trim();
-  if (!str) return new Date();
+  if (!str || str === "-" || str.toUpperCase() === "NA" || str.toUpperCase() === "N/A") return null;
 
   // Excel serial date code
   if (typeof val === "number" || /^\d{5}$/.test(str)) {
@@ -33,25 +48,85 @@ function parseCleanDate(val: unknown): Date {
 
   // Format: "2027" or "2028"
   if (/^\d{4}$/.test(str)) {
-    return new Date(`${str}-12-31T23:59:59.000Z`);
+    const year = parseInt(str, 10);
+    if (year >= 1990 && year <= 2100) {
+      return new Date(Date.UTC(year, 11, 31, 12, 0, 0));
+    }
   }
 
-  // Format: "MM-YYYY" (e.g. "02-2027", "09-2027")
+  // Format: "YYYY-MM" or "YYYY-M" (e.g. "2029-08", "2025-7")
+  const yyyymm = str.match(/^(\d{4})-(\d{1,2})$/);
+  if (yyyymm) {
+    const year = parseInt(yyyymm[1], 10);
+    const month = parseInt(yyyymm[2], 10);
+    if (month >= 1 && month <= 12 && year >= 1990 && year <= 2100) {
+      const lastDay = new Date(year, month, 0).getDate();
+      return new Date(Date.UTC(year, month - 1, lastDay, 12, 0, 0));
+    }
+  }
+
+  // Format: "YYYY-MM-DD"
+  const yyyymmdd = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (yyyymmdd) {
+    const year = parseInt(yyyymmdd[1], 10);
+    const month = parseInt(yyyymmdd[2], 10);
+    const day = parseInt(yyyymmdd[3], 10);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31 && year >= 1990 && year <= 2100) {
+      return new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+    }
+  }
+
+  // Format: "MM-YYYY" or "M-YYYY" (e.g. "02-2027", "9-2029")
   const mmyyyy = str.match(/^(\d{1,2})-(\d{4})$/);
   if (mmyyyy) {
     const month = parseInt(mmyyyy[1], 10);
     const year = parseInt(mmyyyy[2], 10);
-    const lastDay = new Date(year, month, 0).getDate();
-    return new Date(Date.UTC(year, month - 1, lastDay, 23, 59, 59));
+    if (month >= 1 && month <= 12 && year >= 1990 && year <= 2100) {
+      const lastDay = new Date(year, month, 0).getDate();
+      return new Date(Date.UTC(year, month - 1, lastDay, 12, 0, 0));
+    }
   }
 
-  // Format: "M/D/YYYY" (e.g. "5/6/2026", "5/15/2026")
+  // Format: "D-M-YYYY" or "M-D-YYYY" with hyphens (e.g. "30-9-2025", "7-20-2027", "9-24-2025")
+  const dmyDash = str.match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/);
+  if (dmyDash) {
+    const p1 = parseInt(dmyDash[1], 10);
+    const p2 = parseInt(dmyDash[2], 10);
+    const year = parseInt(dmyDash[3], 10);
+    if (year >= 1990 && year <= 2100) {
+      const month = p1 > 12 ? p2 : p1;
+      const day = p1 > 12 ? p1 : p2;
+      if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+        return new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+      }
+    }
+  }
+
+  // Format: "M/D/YYYY" or "D/M/YYYY" (e.g. "5/6/2026", "6/29/2028")
   const mdy = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (mdy) {
-    const month = parseInt(mdy[1], 10);
-    const day = parseInt(mdy[2], 10);
+    const p1 = parseInt(mdy[1], 10);
+    const p2 = parseInt(mdy[2], 10);
     const year = parseInt(mdy[3], 10);
-    return new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+    if (year >= 1990 && year <= 2100) {
+      const month = p1 > 12 ? p2 : p1;
+      const day = p1 > 12 ? p1 : p2;
+      if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+        return new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+      }
+    }
+  }
+
+  // Format: "MAR 2029", "May 2026"
+  const monthNameMatch = str.match(/^([A-Za-z]+)\s+(\d{4})$/);
+  if (monthNameMatch) {
+    const parsedMonth = new Date(`${monthNameMatch[1]} 1, ${monthNameMatch[2]} UTC`);
+    if (!isNaN(parsedMonth.getTime())) {
+      const year = parsedMonth.getUTCFullYear();
+      const month = parsedMonth.getUTCMonth() + 1;
+      const lastDay = new Date(year, month, 0).getDate();
+      return new Date(Date.UTC(year, month - 1, lastDay, 12, 0, 0));
+    }
   }
 
   const parsed = new Date(str);
@@ -59,7 +134,11 @@ function parseCleanDate(val: unknown): Date {
     return parsed;
   }
 
-  return new Date();
+  return null;
+}
+
+function parseCleanDate(val: unknown): Date {
+  return parseCleanDateNullable(val) ?? new Date();
 }
 
 function normalizeProject(raw: unknown): string {
@@ -116,6 +195,8 @@ export interface SyncMovementPayload {
   occurredAt?: Date | string;
   expiryDate?: Date | string | null;
   barcode?: string | null;
+  unitPrice?: number | null;
+  totalPrice?: number | null;
 }
 
 export interface SyncStockItemPayload {
@@ -231,12 +312,14 @@ export class GoogleSheetsSyncService {
           movement.projectFor || "MNTD",
           dateStr,
           expiryStr,
+          movement.unitPrice != null ? movement.unitPrice : "",
+          movement.totalPrice != null ? movement.totalPrice : "",
           movement.remark || ""
         ]];
 
         await this.sheets.spreadsheets.values.append({
           spreadsheetId: this.spreadsheetId,
-          range: `${sheetName}!A:K`,
+          range: `${sheetName}!A:M`,
           valueInputOption: "RAW",
           insertDataOption: "INSERT_ROWS",
           requestBody: { values },
@@ -523,7 +606,7 @@ export class GoogleSheetsSyncService {
       try {
         const checkInRes = await this.sheets.spreadsheets.values.get({
           spreadsheetId: this.spreadsheetId,
-          range: `'Check-in'!A:K`,
+          range: `'Check-in'!A:M`,
         });
         const checkInRows = checkInRes.data.values || [];
         for (let i = 1; i < checkInRows.length; i++) {
@@ -535,6 +618,12 @@ export class GoogleSheetsSyncService {
           const quantity = parseCleanNumber(row[3]);
           if (quantity <= 0) continue;
 
+          const unit = row[4]?.trim() || "units";
+          const unitDescription = row[5]?.trim() || null;
+          const expiryDate = parseCleanDateNullable(row[9]);
+          const unitPrice = parseCleanFloat(row[10]);
+          const totalPrice = parseCleanFloat(row[11]);
+
           let stockItem = await prismaClient.stockItem.findUnique({ where: { sku } });
           if (!stockItem) {
             stockItem = await prismaClient.stockItem.create({
@@ -542,11 +631,17 @@ export class GoogleSheetsSyncService {
                 sku,
                 barcode: row[1]?.trim() || sku,
                 name,
-                unit: row[4]?.trim() || "units",
+                unit,
                 category: row[6]?.trim() || "General",
                 quantity,
                 checkInTotal: quantity,
+                expiryDate,
               },
+            });
+          } else if (expiryDate && !stockItem.expiryDate) {
+            stockItem = await prismaClient.stockItem.update({
+              where: { id: stockItem.id },
+              data: { expiryDate },
             });
           }
 
@@ -554,7 +649,7 @@ export class GoogleSheetsSyncService {
           const occurredAt = parseCleanDate(dateStr);
           const rawProject = row[7]?.trim() || "MNTD";
           const projectFor = normalizeProject(rawProject);
-          const rowRemark = row[10]?.trim() || "Synced from Google Sheets Check-in";
+          const rowRemark = row[12]?.trim() || "Synced from Google Sheets Check-in";
           const syncIdTag = `[GSHEET_ROW:Check-in:${i}:${sku}:${quantity}:${dateStr || ""}]`;
 
           // Deduplication: prevent duplicate insertions on repeated sync
@@ -574,6 +669,12 @@ export class GoogleSheetsSyncService {
               stockItemId: stockItem.id,
               movementType: "CHECK_IN",
               quantity,
+              unit,
+              unitDescription,
+              unitPrice,
+              totalPrice,
+              expiryDate,
+              checkInMode: "New",
               requestedBy: "Google Sheets Sync",
               projectFor,
               status: "APPROVED",
@@ -643,6 +744,8 @@ export class GoogleSheetsSyncService {
               stockItemId: stockItem.id,
               movementType: "CHECK_OUT",
               quantity,
+              unit: row[4]?.trim() || stockItem.unit || "units",
+              unitDescription: row[5]?.trim() || null,
               requestedBy,
               projectFor,
               status: "APPROVED",

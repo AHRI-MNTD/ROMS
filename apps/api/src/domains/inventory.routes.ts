@@ -667,7 +667,7 @@ router.get("/requests", requireAuth, requirePermission("inventory:read"), async 
       take: 1000,
       include: {
         stockItem: {
-          select: { id: true, sku: true, name: true, unit: true, category: true },
+          select: { id: true, sku: true, barcode: true, name: true, unit: true, category: true, expiryDate: true },
         },
       },
       orderBy: [{ createdAt: "desc" }, { occurredAt: "desc" }],
@@ -793,7 +793,7 @@ router.get("/movements", requireAuth, requirePermission("inventory:read"), async
       take: all ? undefined : limit,
       include: {
         stockItem: {
-          select: { id: true, sku: true, name: true, unit: true, category: true },
+          select: { id: true, sku: true, barcode: true, name: true, unit: true, category: true, expiryDate: true },
         },
       },
       orderBy: { occurredAt: "desc" },
@@ -2824,11 +2824,13 @@ router.post("/bulk-checkout", requireAuth, requirePermission("inventory:check-ou
           data: { balancePercent: finalBalancePercent },
         });
 
+        const checkoutUnit = toStringOrUndefined(cartItem.unit) ?? existing.unit ?? "units";
         const movement = await movementTx.inventoryMovement.create({
           data: {
             stockItemId: updated.id,
             movementType: "CHECK_OUT",
             quantity: quantity,
+            unit: checkoutUnit,
             requestedBy: req.user?.email ?? null,
             destination: String(projectFor ?? "MNTD"),
             recipient: String(staffName ?? "").trim() || null,
@@ -2886,6 +2888,7 @@ router.post("/bulk-checkout", requireAuth, requirePermission("inventory:check-ou
         stockItemName: mov.stockItem.name,
         movementType: "CHECK_OUT",
         quantity: mov.quantity,
+        unit: mov.unit || mov.stockItem.unit,
         requestedBy: mov.requestedBy,
         projectFor: mov.projectFor,
         status: mov.status,
@@ -2945,6 +2948,10 @@ router.post("/bulk-checkin", requireAuth, requirePermission("inventory:check-in"
         const remark = toStringOrUndefined(cartItem.remark) ?? toStringOrUndefined(cartItem.note) ?? (mode === "existing" ? "Stock increased" : "Opening stock");
         const lotNumber = toStringOrUndefined(cartItem.lotNumber) ?? null;
         const expiryDate = toDateOrUndefined(cartItem.expiryDate);
+        const unitPrice = toNumberOrUndefined(cartItem.unitPrice) ?? null;
+        const currency = toStringOrUndefined(cartItem.currency) ?? null;
+        const totalPrice = toNumberOrUndefined(cartItem.totalPrice) ?? null;
+        const checkInModeLabel = mode === "new" ? "New" : "Existing";
 
         if (mode === "existing") {
           const stockItemId = toStringOrUndefined(cartItem.stockItemId);
@@ -3039,6 +3046,9 @@ router.post("/bulk-checkin", requireAuth, requirePermission("inventory:check-in"
             }
           }
 
+          const movementUnit = toStringOrUndefined(cartItem.unit) ?? existing.unit ?? "units";
+          const movementUnitDesc = toStringOrUndefined(cartItem.unitDescription) ?? null;
+
           // Create movements: allocate settleReturnQty to lender, and remainder (if any) to projectFor
           if (settleReturnQty > 0 && settledLoan) {
             const lenderMovement = await movementTx.inventoryMovement.create({
@@ -3047,6 +3057,12 @@ router.post("/bulk-checkin", requireAuth, requirePermission("inventory:check-in"
                 stockItemId,
                 movementType: "CHECK_IN",
                 quantity: settleReturnQty,
+                unit: movementUnit,
+                unitDescription: movementUnitDesc,
+                unitPrice,
+                currency,
+                totalPrice,
+                checkInMode: checkInModeLabel,
                 requestedBy: req.user?.email ?? null,
                 destination: settledLoan.lenderProject,
                 recipient: null,
@@ -3068,6 +3084,12 @@ router.post("/bulk-checkin", requireAuth, requirePermission("inventory:check-in"
                   stockItemId,
                   movementType: "CHECK_IN",
                   quantity: borrowerRemainingQty,
+                  unit: movementUnit,
+                  unitDescription: movementUnitDesc,
+                  unitPrice,
+                  currency,
+                  totalPrice,
+                  checkInMode: checkInModeLabel,
                   requestedBy: req.user?.email ?? null,
                   destination: projectFor,
                   recipient: null,
@@ -3088,6 +3110,12 @@ router.post("/bulk-checkin", requireAuth, requirePermission("inventory:check-in"
                 stockItemId,
                 movementType: "CHECK_IN",
                 quantity,
+                unit: movementUnit,
+                unitDescription: movementUnitDesc,
+                unitPrice,
+                currency,
+                totalPrice,
+                checkInMode: checkInModeLabel,
                 requestedBy: req.user?.email ?? null,
                 destination: projectFor,
                 recipient: null,
@@ -3122,6 +3150,7 @@ router.post("/bulk-checkin", requireAuth, requirePermission("inventory:check-in"
           const barcode = toStringOrUndefined(cartItem.barcode) ?? sku;
           const category = toStringOrUndefined(cartItem.category) ?? "General";
           const unit = toStringOrUndefined(cartItem.unit) ?? "units";
+          const unitDescription = toStringOrUndefined(cartItem.unitDescription) ?? null;
           const minThreshold = typeof cartItem.minThreshold === "number" ? cartItem.minThreshold : 5;
 
           const createdItem = await tx.stockItem.create({
@@ -3147,6 +3176,12 @@ router.post("/bulk-checkin", requireAuth, requirePermission("inventory:check-in"
               stockItemId: createdItem.id,
               movementType: "CHECK_IN",
               quantity,
+              unit,
+              unitDescription,
+              unitPrice,
+              currency,
+              totalPrice,
+              checkInMode: checkInModeLabel,
               requestedBy: req.user?.email ?? null,
               destination: projectFor,
               recipient: null,
@@ -3205,11 +3240,18 @@ router.post("/bulk-checkin", requireAuth, requirePermission("inventory:check-in"
         stockItemName: mov.stockItem.name,
         movementType: "CHECK_IN",
         quantity: mov.quantity,
+        unit: mov.unit || mov.stockItem.unit,
+        unitDescription: mov.unitDescription,
+        category: mov.stockItem.category,
+        barcode: mov.stockItem.barcode,
         requestedBy: mov.requestedBy,
         projectFor: mov.projectFor,
         status: mov.status,
         remark: mov.remark,
         occurredAt: mov.occurredAt,
+        expiryDate: mov.expiryDate,
+        unitPrice: mov.unitPrice,
+        totalPrice: mov.totalPrice,
       });
     });
 

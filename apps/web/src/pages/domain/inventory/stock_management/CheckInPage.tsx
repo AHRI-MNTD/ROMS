@@ -1244,6 +1244,7 @@ export default function CheckInPage() {
                     id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
                     mode: "existing",
                     stockItemId: selectedItem.id,
+                    unit: selectedItem.unit || "units",
                     quantity: checkInQty,
                     unitPrice: uPrice,
                     currency,
@@ -1538,6 +1539,7 @@ export default function CheckInPage() {
                       return {
                         mode: "existing" as const,
                         stockItemId: i.stockItemId,
+                        unit: i.unit,
                         quantity: i.quantity,
                         unitPrice: i.unitPrice,
                         currency: i.currency,
@@ -1545,7 +1547,7 @@ export default function CheckInPage() {
                         projectFor: i.projectFor,
                         dateReceived: i.dateReceived,
                         expiryDate: i.expiryDate,
-                        remark: [i.remark, i.unitPrice ? `Unit price: ${CURRENCY_SYMBOLS[i.currency] ?? i.currency} ${i.unitPrice.toFixed(2)}; Total: ${CURRENCY_SYMBOLS[i.currency] ?? i.currency} ${(i.totalPrice ?? 0).toFixed(2)}` : null].filter(Boolean).join(" · ") || undefined,
+                        remark: i.remark || undefined,
                         settleLoanId: i.settleLoanId,
                         settleLoanQuantity: i.settleLoanQuantity,
                       };
@@ -1565,7 +1567,7 @@ export default function CheckInPage() {
                         projectFor: i.projectFor,
                         dateReceived: i.dateReceived,
                         expiryDate: i.expiryDate,
-                        remark: [i.remark, i.unitPrice ? `Unit price: ${CURRENCY_SYMBOLS[i.currency] ?? i.currency} ${i.unitPrice.toFixed(2)}; Total: ${CURRENCY_SYMBOLS[i.currency] ?? i.currency} ${(i.totalPrice ?? 0).toFixed(2)}` : null].filter(Boolean).join(" · ") || undefined,
+                        remark: i.remark || undefined,
                         settleLoanId: i.settleLoanId,
                         settleLoanQuantity: i.settleLoanQuantity,
                       };

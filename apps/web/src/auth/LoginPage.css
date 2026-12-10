@@ -1,0 +1,1380 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   ROMS Unified Login Page — AHRI Malaria & Neglected Tropical Diseases
+   Single cohesive canvas + Top-Right Login Icon Trigger + Elevated Auth Modal
+   Supports 320px mobile -> 2560px+ ultrawide displays
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.roms-login-root {
+  min-height: 100vh;
+  min-height: 100dvh;
+  width: 100%;
+  background: radial-gradient(circle at 14% 8%, #092e3d 0%, #051b26 48%, #020d14 100%);
+  color: #ffffff;
+  font-family: var(--font-body);
+  position: relative;
+  overflow-x: hidden;
+  scroll-behavior: smooth;
+}
+
+/* ── Ambient Biomedical Backdrop ─────────────────────────────────────────── */
+.roms-page-backdrop {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.roms-glow-orb-1 {
+  position: absolute;
+  top: -12%;
+  right: -6%;
+  width: min(720px, 75vw);
+  height: min(720px, 75vw);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.16) 0%, transparent 68%);
+  filter: blur(42px);
+}
+
+.roms-glow-orb-2 {
+  position: absolute;
+  bottom: -10%;
+  left: -8%;
+  width: min(640px, 70vw);
+  height: min(640px, 70vw);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(6, 182, 212, 0.14) 0%, transparent 70%);
+  filter: blur(42px);
+}
+
+/* ── Sticky Top Navigation Bar (Brand Top-Left, Login Icon Top-Right) ─────── */
+.roms-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  width: 100%;
+  background: rgba(3, 17, 25, 0.80);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid rgba(52, 211, 153, 0.18);
+}
+
+.roms-topbar-inner {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 10px clamp(14px, 3vw, 32px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.roms-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.roms-brand-wrap {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-width: 0;
+}
+
+/* Larger, crisp AHRI emblem */
+.roms-brand-logo {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: #ffffff;
+  padding: 3px;
+  border: 2px solid #34d399;
+  box-shadow: 0 0 20px rgba(16, 185, 129, 0.34);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.22s ease, box-shadow 0.22s ease;
+}
+
+.roms-brand-logo:hover {
+  transform: scale(1.04);
+  box-shadow: 0 0 26px rgba(52, 211, 153, 0.48);
+}
+
+.roms-brand-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 50%;
+}
+
+.roms-brand-text {
+  min-width: 0;
+}
+
+.roms-brand-title {
+  font-size: 14.5px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.roms-brand-sub {
+  font-size: 11.5px;
+  color: #6ee7b7;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 600px) {
+  .roms-brand-sub {
+    display: none;
+  }
+  .roms-brand-logo {
+    width: 40px;
+    height: 40px;
+  }
+  .roms-brand-title {
+    font-size: 12.5px;
+  }
+}
+
+.roms-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.roms-location-pill {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: rgba(226, 232, 240, 0.88);
+}
+
+.roms-location-pill svg {
+  color: #34d399;
+  flex-shrink: 0;
+}
+
+@media (min-width: 860px) {
+  .roms-location-pill {
+    display: inline-flex;
+  }
+}
+
+.roms-theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 11px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.07);
+  color: #e2e8f0;
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  flex-shrink: 0;
+}
+
+.roms-theme-toggle:hover {
+  background: rgba(16, 185, 129, 0.2);
+  border-color: rgba(52, 211, 153, 0.5);
+  color: #ffffff;
+}
+
+@media (max-width: 520px) {
+  .roms-theme-toggle span {
+    display: none;
+  }
+  .roms-theme-toggle {
+    padding: 8px;
+  }
+}
+
+/* Primary Top-Right Login Icon Trigger */
+.roms-login-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px 7px 8px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.26) 0%, rgba(1, 105, 111, 0.48) 100%);
+  border: 1.5px solid rgba(52, 211, 153, 0.62);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  flex-shrink: 0;
+  box-shadow: 0 4px 18px rgba(16, 185, 129, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+              box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+              border-color 0.2s ease,
+              background 0.2s ease;
+}
+
+.roms-login-icon-btn:hover {
+  transform: translateY(-1.5px);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.38) 0%, rgba(1, 105, 111, 0.62) 100%);
+  border-color: #6ee7b7;
+  box-shadow: 0 8px 26px rgba(16, 185, 129, 0.4);
+}
+
+.roms-login-icon-btn:active {
+  transform: translateY(0);
+}
+
+.roms-login-icon-badge {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 8px rgba(16, 185, 129, 0.42);
+  flex-shrink: 0;
+}
+
+.roms-login-icon-label {
+  white-space: nowrap;
+}
+
+@media (max-width: 440px) {
+  .roms-login-icon-btn {
+    padding: 5px 10px 5px 6px;
+    gap: 6px;
+    font-size: 11.5px;
+  }
+  .roms-login-icon-badge {
+    width: 25px;
+    height: 25px;
+  }
+}
+
+/* ── Main Unified Content Container ──────────────────────────────────────── */
+.roms-main-container {
+  position: relative;
+  z-index: 1;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: clamp(22px, 3.5vw, 44px) clamp(14px, 3vw, 32px) 48px;
+}
+
+/* ── Unified Editorial Hero Section ──────────────────────────────────────── */
+.roms-hero-card {
+  position: relative;
+  padding: clamp(22px, 3.5vw, 38px);
+  border-radius: 22px;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.065) 0%, rgba(1, 105, 111, 0.18) 55%, rgba(16, 185, 129, 0.08) 100%);
+  border: 1px solid rgba(52, 211, 153, 0.28);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  margin-bottom: 34px;
+  overflow: hidden;
+}
+
+.roms-hero-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 24px;
+  align-items: center;
+}
+
+@media (min-width: 980px) {
+  .roms-hero-grid {
+    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+    gap: 36px;
+  }
+}
+
+.roms-hero-eyebrow-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.roms-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.42);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: #6ee7b7;
+}
+
+.roms-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 10px #34d399;
+  animation: romsPulse 2.4s ease-in-out infinite;
+}
+
+@keyframes romsPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.55; transform: scale(0.85); }
+}
+
+.roms-hero-meta-chip {
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(226, 232, 240, 0.8);
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+}
+
+.roms-hero-title {
+  margin: 0 0 14px;
+  font-size: clamp(1.65rem, 3.1vw, 2.65rem);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  color: #ffffff;
+}
+
+.roms-hero-serif {
+  font-family: "Instrument Serif", Georgia, serif;
+  font-style: italic;
+  font-weight: 400;
+  font-size: 1.12em;
+  color: #6ee7b7;
+  letter-spacing: -0.01em;
+}
+
+.roms-hero-lead {
+  margin: 0 0 22px;
+  font-size: 14px;
+  line-height: 1.68;
+  color: rgba(226, 232, 240, 0.88);
+  max-width: 66ch;
+}
+
+.roms-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.roms-hero-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 20px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, #10b981 0%, #01696f 100%);
+  border: 1px solid rgba(110, 231, 183, 0.45);
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(16, 185, 129, 0.28);
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease, filter 0.2s ease;
+}
+
+.roms-hero-cta:hover {
+  transform: translateY(-1.5px);
+  box-shadow: 0 12px 30px rgba(16, 185, 129, 0.4);
+  filter: brightness(1.06);
+}
+
+.roms-hero-secondary-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 16px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: rgba(226, 232, 240, 0.9);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.roms-hero-secondary-link:hover {
+  background: rgba(255, 255, 255, 0.10);
+  border-color: rgba(52, 211, 153, 0.4);
+  color: #ffffff;
+  text-decoration: none;
+}
+
+/* 2x2 Key Metrics Panel on Hero Right */
+.roms-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 400px) {
+  .roms-metrics-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.roms-metric-item {
+  padding: 15px 16px;
+  border-radius: 14px;
+  background: rgba(2, 16, 23, 0.48);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.roms-metric-item:hover {
+  border-color: rgba(52, 211, 153, 0.35);
+  transform: translateY(-2px);
+}
+
+.roms-metric-val {
+  font-size: 21px;
+  font-weight: 800;
+  color: #6ee7b7;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.roms-metric-lbl {
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: rgba(226, 232, 240, 0.78);
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+/* ── Section Headers ─────────────────────────────────────────────────────── */
+.roms-section {
+  margin-bottom: 34px;
+}
+
+.roms-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.roms-section-kicker {
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(226, 232, 240, 0.7);
+}
+
+.roms-section-tag {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #34d399;
+}
+
+/* ── 4 AHRI MNTD Scientific Focus Pillars ────────────────────────────────── */
+.roms-pillars-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+
+@media (min-width: 640px) {
+  .roms-pillars-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1180px) {
+  .roms-pillars-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.roms-pillar-card {
+  text-align: left;
+  padding: 18px;
+  border-radius: 15px;
+  background: rgba(255, 255, 255, 0.038);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: #ffffff;
+  cursor: pointer;
+  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+              border-color 0.22s ease,
+              background 0.22s ease,
+              box-shadow 0.22s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.roms-pillar-card:hover {
+  transform: translateY(-2.5px);
+  background: rgba(255, 255, 255, 0.065);
+  border-color: rgba(52, 211, 153, 0.42);
+}
+
+.roms-pillar-card.selected {
+  background: linear-gradient(145deg, rgba(16, 185, 129, 0.14) 0%, rgba(6, 182, 212, 0.09) 100%);
+  border-color: rgba(52, 211, 153, 0.65);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.28), 0 0 22px rgba(16, 185, 129, 0.14);
+}
+
+.roms-pillar-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.roms-pillar-icon-box {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.roms-pillar-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.roms-pillar-desc {
+  font-size: 12px;
+  line-height: 1.56;
+  color: rgba(226, 232, 240, 0.78);
+}
+
+.roms-pillar-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.roms-pillar-tag {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  color: rgba(226, 232, 240, 0.88);
+}
+
+/* ── 10 ROMS Operational Domains (2x5 balanced grid on >= 640px) ─────────── */
+.roms-domains-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 13px;
+}
+
+@media (min-width: 640px) {
+  .roms-domains-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.roms-domain-card {
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  backdrop-filter: blur(10px);
+  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+              border-color 0.22s ease,
+              background 0.22s ease,
+              box-shadow 0.22s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.roms-domain-card:hover {
+  transform: translateY(-2.5px);
+  border-color: rgba(52, 211, 153, 0.45);
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: 0 14px 28px rgba(0, 0, 0, 0.28);
+}
+
+.roms-domain-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.roms-domain-cat {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.roms-domain-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.roms-domain-cat-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.roms-domain-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.roms-domain-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.3;
+}
+
+.roms-domain-desc {
+  font-size: 12px;
+  color: rgba(226, 232, 240, 0.74);
+  line-height: 1.5;
+}
+
+/* ── 25 Research Projects Explorer ───────────────────────────────────────── */
+.roms-project-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.roms-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.roms-filter-pill {
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  background: rgba(255, 255, 255, 0.045);
+  color: rgba(226, 232, 240, 0.78);
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.roms-filter-pill:hover {
+  border-color: rgba(52, 211, 153, 0.45);
+  color: #ffffff;
+}
+
+.roms-filter-pill.active {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(52, 211, 153, 0.6);
+  color: #6ee7b7;
+}
+
+.roms-project-search {
+  padding: 6px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(2, 16, 23, 0.55);
+  color: #ffffff;
+  font-size: 12px;
+  font-family: inherit;
+  outline: none;
+  width: 100%;
+  max-width: 220px;
+  transition: border-color 0.18s ease;
+}
+
+.roms-project-search::placeholder {
+  color: rgba(226, 232, 240, 0.45);
+}
+
+.roms-project-search:focus {
+  border-color: #34d399;
+}
+
+@media (max-width: 560px) {
+  .roms-project-search {
+    max-width: 100%;
+  }
+}
+
+.roms-projects-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.roms-project-pill {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 6px 11px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: rgba(255, 255, 255, 0.9);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.16s ease;
+}
+
+.roms-project-pill:hover {
+  transform: translateY(-1.5px);
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(52, 211, 153, 0.5);
+  color: #6ee7b7;
+}
+
+.roms-project-focus {
+  font-size: 10px;
+  font-weight: 500;
+  color: rgba(226, 232, 240, 0.55);
+}
+
+/* ── Unified Institutional Footer ────────────────────────────────────────── */
+.roms-page-footer {
+  padding-top: 20px;
+  border-top: 1px solid rgba(255, 255, 255, 0.10);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 11.5px;
+  color: rgba(226, 232, 240, 0.64);
+}
+
+.roms-footer-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   ELEVATED AUTHENTICATION MODAL (Triggered from Top-Right Login Icon)
+   ═══════════════════════════════════════════════════════════════════════════ */
+.roms-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background:
+    radial-gradient(circle at 80% 15%, rgba(16, 185, 129, 0.18) 0%, transparent 45%),
+    rgba(2, 11, 18, 0.78);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow-y: auto;
+  animation: romsFadeIn 0.2s ease-out;
+}
+
+@keyframes romsFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes romsModalIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes romsFieldReveal {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes romsGradientFlow {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+.roms-auth-card {
+  width: 100%;
+  max-width: 432px;
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  position: relative;
+  margin: auto;
+  background: var(--color-surface-2);
+  color: var(--color-text);
+  border: 1px solid rgba(52, 211, 153, 0.42);
+  border-radius: 22px;
+  box-shadow:
+    0 30px 75px rgba(0, 0, 0, 0.58),
+    0 0 0 1px rgba(255, 255, 255, 0.06) inset,
+    0 0 65px rgba(16, 185, 129, 0.22);
+  animation: romsModalIn 0.26s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.roms-card-accent-bar {
+  height: 4px;
+  width: 100%;
+  background: linear-gradient(90deg, #01696f, #10b981, #06b6d4, #10b981, #01696f);
+  background-size: 220% 100%;
+  animation: romsGradientFlow 6s ease infinite;
+  position: sticky;
+  top: 0;
+  z-index: 4;
+}
+
+.roms-modal-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 5;
+  transition: all 0.16s ease;
+}
+
+.roms-modal-close:hover {
+  border-color: var(--color-primary);
+  color: var(--color-text);
+  background: var(--color-surface-offset);
+  transform: rotate(90deg);
+}
+
+.roms-auth-card-body {
+  padding: 24px 24px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+@media (max-width: 380px) {
+  .roms-modal-backdrop {
+    padding: 10px;
+  }
+  .roms-auth-card-body {
+    padding: 20px 16px 18px;
+    gap: 14px;
+  }
+}
+
+.roms-auth-header {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding-right: 36px;
+}
+
+.roms-auth-seal {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 2px solid var(--color-primary);
+  background: #ffffff;
+  padding: 3px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 14px rgba(1, 105, 111, 0.2);
+}
+
+.roms-auth-seal img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 50%;
+}
+
+.roms-auth-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-primary);
+  margin-bottom: 2px;
+}
+
+.roms-auth-heading {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 800;
+  color: var(--color-text);
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.roms-auth-subheading {
+  margin: 3px 0 0;
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+  font-weight: 500;
+}
+
+/* ── Segmented Tab Switcher with Sliding Feel ────────────────────────────── */
+.roms-tab-switcher {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  background: var(--color-surface-offset, rgba(0, 0, 0, 0.04));
+  border-radius: 12px;
+  padding: 4px;
+  border: 1px solid var(--color-border);
+}
+
+.roms-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8.5px 12px;
+  border-radius: 8.5px;
+  border: none;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-weight: 600;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.roms-tab-btn:hover:not(.active) {
+  color: var(--color-primary);
+  background: rgba(1, 105, 111, 0.08);
+}
+
+.roms-tab-btn.active {
+  background: var(--color-surface-2);
+  color: var(--color-text);
+  font-weight: 700;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.09);
+}
+
+[data-theme="dark"] .roms-tab-btn.active {
+  background: #282623;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+}
+
+/* ── Form Controls & Micro-Interactions ──────────────────────────────────── */
+.roms-auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.roms-field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.roms-field-animate {
+  animation: romsFieldReveal 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.roms-field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.roms-field-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.roms-capslock-hint {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #d97706;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.32);
+  padding: 1px 6px;
+  border-radius: 5px;
+}
+
+.roms-input-wrap {
+  display: flex;
+  align-items: center;
+  border-radius: 11px;
+  background: var(--color-surface);
+  border: 1.5px solid var(--color-border);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+  overflow: hidden;
+}
+
+.roms-input-wrap:hover {
+  border-color: rgba(16, 185, 129, 0.55);
+}
+
+.roms-input-wrap:focus-within {
+  border-color: var(--color-primary);
+  background: var(--color-surface-2);
+  box-shadow: 0 0 0 3.5px rgba(1, 105, 111, 0.16);
+}
+
+[data-theme="dark"] .roms-input-wrap:focus-within {
+  box-shadow: 0 0 0 3.5px rgba(79, 152, 163, 0.26);
+}
+
+.roms-input-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  flex-shrink: 0;
+  color: var(--color-text-muted);
+  transition: color 0.2s ease, transform 0.2s ease;
+}
+
+.roms-input-wrap:focus-within .roms-input-icon {
+  color: var(--color-primary);
+  transform: scale(1.06);
+}
+
+.roms-input-control {
+  flex: 1;
+  padding: 11px 10px 11px 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--color-text);
+  font-size: 13.5px;
+  font-family: inherit;
+  min-width: 0;
+}
+
+.roms-input-control::placeholder {
+  color: var(--color-text-muted);
+  opacity: 0.7;
+}
+
+.roms-input-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 10px;
+}
+
+.roms-valid-dot {
+  color: #10b981;
+  display: inline-flex;
+  align-items: center;
+}
+
+.roms-clear-btn,
+.roms-eye-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border-radius: 6px;
+  color: var(--color-text-muted);
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.roms-clear-btn:hover,
+.roms-eye-btn:hover {
+  color: var(--color-text);
+  background: var(--color-surface-offset);
+}
+
+/* Password Strength Meter (Registration only) */
+.roms-strength-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 3px;
+}
+
+.roms-strength-bars {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.roms-strength-bar {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--color-surface-offset);
+  transition: background 0.24s ease;
+}
+
+.roms-strength-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  min-width: 48px;
+  text-align: right;
+}
+
+/* Primary Submit Button with Subtle Hover Sheen */
+.roms-primary-btn {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  padding: 12px 18px;
+  background: linear-gradient(135deg, #01696f 0%, #059669 100%);
+  color: #ffffff;
+  border: none;
+  border-radius: 11px;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 16px rgba(1, 105, 111, 0.3);
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+              box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+              filter 0.2s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  letter-spacing: 0.01em;
+}
+
+.roms-primary-btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.16) 50%, transparent 75%);
+  transform: translateX(-100%);
+  transition: transform 0.55s ease;
+}
+
+.roms-primary-btn:hover:not(:disabled)::after {
+  transform: translateX(100%);
+}
+
+.roms-primary-btn:hover:not(:disabled) {
+  transform: translateY(-1.5px);
+  box-shadow: 0 8px 26px rgba(16, 185, 129, 0.38);
+  filter: brightness(1.05);
+}
+
+.roms-primary-btn:active:not(:disabled) {
+  transform: scale(0.988);
+}
+
+.roms-primary-btn:disabled {
+  background: var(--color-border);
+  color: var(--color-text-muted);
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+/* ── Divider & Google SSO ────────────────────────────────────────────────── */
+.roms-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.roms-divider-line {
+  flex: 1;
+  height: 1px;
+  background: var(--color-border);
+  opacity: 0.65;
+}
+
+.roms-divider-text {
+  font-size: 10px;
+  color: var(--color-text-muted);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.roms-google-frame {
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+}
+
+.roms-google-wrap {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 40px;
+  overflow: hidden;
+}
+
+.roms-clearance-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
+  font-size: 11px;
+  color: var(--color-text-muted);
+}
+
+.roms-clearance-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.roms-tls-badge {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+/* ── Error & Verification Banners ────────────────────────────────────────── */
+.roms-error-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  background: rgba(239, 68, 68, 0.08);
+  border: 1px solid rgba(239, 68, 68, 0.28);
+  border-radius: 10px;
+  font-size: 12px;
+  color: #dc2626;
+  line-height: 1.45;
+}
+
+[data-theme="dark"] .roms-error-banner {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.14);
+}
+
+.roms-verify-input {
+  width: 100%;
+  padding: 11px;
+  border: 1.5px solid var(--color-border);
+  border-radius: 11px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.3em;
+  text-align: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  outline: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.roms-verify-input:focus {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3.5px rgba(1, 105, 111, 0.18);
+}
+
+.roms-otp-dots {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.roms-otp-dot {
+  width: 24px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--color-border);
+  transition: background 0.18s ease, transform 0.18s ease;
+}
+
+.roms-otp-dot.filled {
+  background: #10b981;
+  transform: scaleY(1.2);
+}
+
+/* Reduced motion accessibility */
+@media (prefers-reduced-motion: reduce) {
+  .roms-live-dot,
+  .roms-pillar-card,
+  .roms-domain-card,
+  .roms-project-pill,
+  .roms-auth-card,
+  .roms-modal-backdrop,
+  .roms-primary-btn,
+  .roms-login-icon-btn,
+  .roms-card-accent-bar,
+  .roms-field-animate {
+    animation: none !important;
+    transition: none !important;
+  }
+}

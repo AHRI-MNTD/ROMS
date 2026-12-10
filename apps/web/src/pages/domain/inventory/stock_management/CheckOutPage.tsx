@@ -42,6 +42,9 @@ export default function CheckOutPage({ mode, labelOverrides }: CheckOutPageProps
   const [selectedItemId, setSelectedItemId] = React.useState("");
   const [selectedItemQuery, setSelectedItemQuery] = React.useState("");
   const [checkOutQty, setCheckOutQty] = React.useState(1);
+  const [checkOutUnit, setCheckOutUnit] = React.useState("units");
+  const [isUnitDropdownOpen, setIsUnitDropdownOpen] = React.useState(false);
+  const unitComboboxRef = React.useRef<HTMLDivElement>(null);
   const [projectFor, setProjectFor] = React.useState("MNTD");
   const [dateRequested, setDateRequested] = React.useState(() => new Date().toISOString().slice(0, 10));
   const [requestedBy, setRequestedBy] = React.useState("");
@@ -54,6 +57,7 @@ export default function CheckOutPage({ mode, labelOverrides }: CheckOutPageProps
     stockItemId: string;
     itemLabel: string;
     quantity: number;
+    unit: string;
     projectFor: string;
     requestedBy: string;
     remark: string;
@@ -84,6 +88,17 @@ export default function CheckOutPage({ mode, labelOverrides }: CheckOutPageProps
 
   const [projects, setProjects] = React.useState<string[]>([]);
   const [staffMembers, setStaffMembers] = React.useState<string[]>([]);
+  const [units, setUnits] = React.useState<string[]>(["units", "pcs", "box", "pack", "bag", "bottle", "roll", "vial", "kit", "piece"]);
+
+  React.useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (unitComboboxRef.current && !unitComboboxRef.current.contains(event.target as Node)) {
+        setIsUnitDropdownOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
 
   // Fetch real-time project stock holding balances
   const { data: projectStockList = [] } = useProjectStock();
@@ -120,6 +135,9 @@ export default function CheckOutPage({ mode, labelOverrides }: CheckOutPageProps
 
     if (exact) {
       setSelectedItemId(exact.id ?? "");
+      if (exact.unit) {
+        setCheckOutUnit(exact.unit);
+      }
     }
   }, [data?.data, selectedItemQuery]);
 
@@ -158,12 +176,14 @@ export default function CheckOutPage({ mode, labelOverrides }: CheckOutPageProps
     apiClient
       .get("/domains/inventory/master-data", { params: { page: 1, pageSize: 1000 } })
       .then((resp) => {
-        const rows = (resp.data?.data ?? []) as Array<{ project?: string | null; staff?: string | null }>;
+        const rows = (resp.data?.data ?? []) as Array<{ project?: string | null; staff?: string | null; unit?: string | null }>;
         if (!mounted) return;
         const projectList = Array.from(new Set(rows.map((row) => String(row.project ?? "").trim()).filter((value): value is string => value.length > 0)));
         const staffList = Array.from(new Set(rows.map((row) => String(row.staff ?? "").trim()).filter((value): value is string => value.length > 0)));
+        const unitList = Array.from(new Set(rows.map((row) => String(row.unit ?? "").trim()).filter((value): value is string => value.length > 0))).sort();
         setProjects(projectList);
         setStaffMembers(staffList);
+        if (unitList.length > 0) setUnits(unitList);
         setProjectFor(projectList[0] ?? "MNTD");
         setRequestedBy(staffList[0] ?? "");
       })
@@ -206,6 +226,7 @@ export default function CheckOutPage({ mode, labelOverrides }: CheckOutPageProps
         items: [{
           stockItemId: selectedItem.id,
           quantity: checkOutQty,
+          unit: checkOutUnit.trim() || selectedItem.unit || "units",
           projectFor: projectFor.trim(),
           requestedBy: requestedBy.trim(),
           remark: note.trim() || undefined,
@@ -486,6 +507,7 @@ export default function CheckOutPage({ mode, labelOverrides }: CheckOutPageProps
             onSelectItem={(item) => {
               setSelectedItemId(item.id ?? "");
               setSelectedItemQuery([item.sku, item.name].filter(Boolean).join(" - "));
+              setCheckOutUnit(item.unit?.trim() || "units");
             }}
             placeholder="Type item name or Id"
             inputStyle={{ ...inputStyle, minWidth: "auto" }}
@@ -499,6 +521,86 @@ export default function CheckOutPage({ mode, labelOverrides }: CheckOutPageProps
             {labelOverrides?.quantity || "Quantity"}
             <input type="number" min={1} value={checkOutQty} onChange={(e) => setCheckOutQty(Number(e.target.value))} style={inputStyle} />
           </label>
+
+          <div ref={unitComboboxRef} style={{ fontSize: "10px", color: "var(--color-text-muted)", display: "flex", flexDirection: "column", gap: 3, position: "relative" }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 3 }}>
+              <span>Unit</span>
+              <span style={{ color: "#ef4444", fontWeight: 700 }}>*</span>
+            </label>
+            <div style={{ position: "relative" }}>
+              <input
+                type="text"
+                value={checkOutUnit}
+                onChange={(e) => {
+                  setCheckOutUnit(e.target.value);
+                  setIsUnitDropdownOpen(true);
+                }}
+                onFocus={() => setIsUnitDropdownOpen(true)}
+                placeholder="Select or type unit..."
+                style={{ ...inputStyle, paddingRight: 24 }}
+                required
+              />
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={() => setIsUnitDropdownOpen((prev) => !prev)}
+                style={{
+                  position: "absolute",
+                  right: 6,
+                  top: "50%",
+                  transform: "translateY(-50%)",
+                  background: "none",
+                  border: "none",
+                  color: "var(--color-text-muted)",
+                  fontSize: "9px",
+                  cursor: "pointer",
+                  padding: 2,
+                }}
+              >
+                ▼
+              </button>
+            </div>
+            {isUnitDropdownOpen && units.length > 0 && (
+              <div
+                style={{
+                  position: "absolute",
+                  top: "100%",
+                  left: 0,
+                  width: "100%",
+                  zIndex: 50,
+                  marginTop: 4,
+                  maxHeight: 220,
+                  overflowY: "auto",
+                  borderRadius: 6,
+                  border: "1px solid var(--color-border)",
+                  background: "var(--color-surface)",
+                  boxShadow: "0 6px 18px rgba(0,0,0,0.18)",
+                }}
+              >
+                {units.map((u) => (
+                  <div
+                    key={u}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      setCheckOutUnit(u);
+                      setIsUnitDropdownOpen(false);
+                    }}
+                    style={{
+                      padding: "6px 10px",
+                      fontSize: "11px",
+                      cursor: "pointer",
+                      background: u.toLowerCase() === checkOutUnit.trim().toLowerCase() ? "var(--color-primary-soft)" : "transparent",
+                      color: u.toLowerCase() === checkOutUnit.trim().toLowerCase() ? "var(--color-primary)" : "var(--color-text)",
+                      fontWeight: u.toLowerCase() === checkOutUnit.trim().toLowerCase() ? 700 : 400,
+                      borderBottom: "1px solid var(--color-border-subtle, rgba(0,0,0,0.03))",
+                    }}
+                  >
+                    {u}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
 
           <label style={{ fontSize: "10px", color: "var(--color-text-muted)", display: "flex", flexDirection: "column", gap: 3 }}>
             Project For
@@ -622,6 +724,10 @@ export default function CheckOutPage({ mode, labelOverrides }: CheckOutPageProps
                   setFeedback({ type: "error", message: `Quantity cannot exceed total facility stock (${facilityStock} ${selectedItem.unit || "units"}).` });
                   return;
                 }
+                if (!checkOutUnit.trim()) {
+                  setFeedback({ type: "error", message: "Unit is required." });
+                  return;
+                }
                 if (!projectFor.trim()) {
                   setFeedback({ type: "error", message: "Project for is required." });
                   return;
@@ -631,21 +737,24 @@ export default function CheckOutPage({ mode, labelOverrides }: CheckOutPageProps
                   return;
                 }
 
+                const resolvedUnit = checkOutUnit.trim();
                 const newItem: CartItem = {
                   id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
                   stockItemId: selectedItem.id!,
                   itemLabel: `${selectedItem.sku ?? ""} ${selectedItem.name ?? ""}`.trim(),
                   quantity: checkOutQty,
+                  unit: resolvedUnit,
                   projectFor: projectFor.trim(),
                   requestedBy: requestedBy.trim(),
                   remark: note.trim() || "Batch checkout",
                 };
                 setCart((prev) => [...prev, newItem]);
-                setFeedback({ type: "success", message: `Added ${checkOutQty} units of ${selectedItem.name} to batch.` });
+                setFeedback({ type: "success", message: `Added ${checkOutQty} ${resolvedUnit} of ${selectedItem.name} to batch.` });
 
                 setSelectedItemId("");
                 setSelectedItemQuery("");
                 setCheckOutQty(1);
+                setCheckOutUnit("units");
                 setNote("");
               }}
               disabled={isViewOnly}
@@ -683,11 +792,12 @@ export default function CheckOutPage({ mode, labelOverrides }: CheckOutPageProps
             <div className="table-responsive-container" style={{ border: "1px solid var(--color-divider)", background: "var(--color-surface-2)", overflow: "hidden", borderRadius: 8 }}>
               <table style={{ width: "100%", minWidth: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
                 <colgroup>
-                  <col style={{ width: "30%" }} />
-                  <col style={{ width: "8%" }} />
-                  <col style={{ width: "16%" }} />
-                  <col style={{ width: "16%" }} />
-                  <col style={{ width: "24%" }} />
+                  <col style={{ width: "26%" }} />
+                  <col style={{ width: "7%" }} />
+                  <col style={{ width: "9%" }} />
+                  <col style={{ width: "15%" }} />
+                  <col style={{ width: "15%" }} />
+                  <col style={{ width: "22%" }} />
                   <col style={{ width: "6%" }} />
                 </colgroup>
                 <thead>
@@ -698,6 +808,7 @@ export default function CheckOutPage({ mode, labelOverrides }: CheckOutPageProps
                         <>
                           <th style={thStyle} title="Item Label">Item</th>
                           <th style={thStyle} title="Quantity">Qty</th>
+                          <th style={thStyle} title="Unit">Unit</th>
                           <th style={thStyle} title="Project For">Project</th>
                           <th style={thStyle} title="Recipient">Recipient</th>
                           <th style={thStyle} title="Remark">Remark</th>
@@ -721,6 +832,7 @@ export default function CheckOutPage({ mode, labelOverrides }: CheckOutPageProps
                       <tr key={item.id} style={{ borderBottom: "1px solid var(--color-divider)", height: 32 }}>
                         <td style={cellStyle} title={item.itemLabel}>{item.itemLabel}</td>
                         <td style={cellStyle}>{item.quantity}</td>
+                        <td style={cellStyle} title={item.unit}>{item.unit}</td>
                         <td style={cellStyle} title={item.projectFor}>{item.projectFor}</td>
                         <td style={cellStyle} title={item.requestedBy}>{item.requestedBy}</td>
                         <td style={cellStyle} title={item.remark}>{item.remark}</td>
@@ -732,6 +844,7 @@ export default function CheckOutPage({ mode, labelOverrides }: CheckOutPageProps
                                 setSelectedItemId(item.stockItemId);
                                 setSelectedItemQuery(item.itemLabel);
                                 setCheckOutQty(item.quantity);
+                                setCheckOutUnit(item.unit);
                                 setProjectFor(item.projectFor);
                                 setRequestedBy(item.requestedBy);
                                 setNote(item.remark);
@@ -765,6 +878,7 @@ export default function CheckOutPage({ mode, labelOverrides }: CheckOutPageProps
                   const payload = cart.map((i) => ({
                     stockItemId: i.stockItemId,
                     quantity: i.quantity,
+                    unit: i.unit,
                     projectFor: i.projectFor,
                     requestedBy: i.requestedBy,
                     remark: i.remark,

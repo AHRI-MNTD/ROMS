@@ -253,6 +253,12 @@ model InventoryMovement {
   status       InventoryMovementStatus @default(APPROVED)
   lotNumber    String?
   expiryDate   DateTime?
+  unit         String?
+  unitDescription String?
+  unitPrice    Float?
+  currency     String?
+  totalPrice   Float?
+  checkInMode  String?
   decisionAt   DateTime?
   remark       String?
   occurredAt   DateTime                @default(now())

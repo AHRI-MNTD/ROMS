@@ -171,6 +171,7 @@ export type CreateStockItemInput = z.infer<typeof CreateStockItemSchema>;
 export const BulkCheckoutItemSchema = z.object({
   stockItemId: z.string().min(1),
   quantity: z.number().int().positive(),
+  unit: z.string().max(64).optional().nullable(),
   projectFor: z.string().optional().nullable(),
   requestedBy: z.string().optional().nullable(),
   lotNumber: z.string().max(64).optional().nullable(),

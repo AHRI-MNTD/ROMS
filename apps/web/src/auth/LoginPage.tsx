@@ -1,9 +1,11 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiClient } from "../api/client";
 import { useAuth } from "./useAuth";
 import { isApprovedUser } from "./permissions";
+import { useTheme } from "../theme/useTheme";
 import logoAhri from "../assets/logo_ahri.png";
+import "./LoginPage.css";
 
 interface LoginResponse {
   accessToken: string;
@@ -11,23 +13,45 @@ interface LoginResponse {
   user: { id: string; email: string; displayName: string; roles: string[]; permissions: string[] };
 }
 
-// ── SVG Icons ────────────────────────────────────────────────────────────────
+// ── Bespoke SVG Icons ────────────────────────────────────────────────────────
+const LogInPortalIcon = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+    <polyline points="10 17 15 12 10 7" />
+    <line x1="15" y1="12" x2="3" y2="12" />
+  </svg>
+);
+
+const MapPinIcon = () => (
+  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+    <circle cx="12" cy="10" r="3" />
+  </svg>
+);
+
+const CloseIcon = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <line x1="18" y1="6" x2="6" y2="18" />
+    <line x1="6" y1="6" x2="18" y2="18" />
+  </svg>
+);
+
 const MailIcon = () => (
-  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
     <polyline points="22,6 12,13 2,6" />
   </svg>
 );
 
 const LockIcon = () => (
-  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
     <path d="M7 11V7a5 5 0 0 1 10 0v4" />
   </svg>
 );
 
 const UserIcon = () => (
-  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
     <circle cx="12" cy="7" r="4" />
   </svg>
@@ -35,113 +59,319 @@ const UserIcon = () => (
 
 const EyeIcon = ({ show }: { show: boolean }) =>
   show ? (
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
       <line x1="1" y1="1" x2="23" y2="23" />
     </svg>
   ) : (
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
       <circle cx="12" cy="12" r="3" />
     </svg>
   );
 
 const CheckCircleIcon = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
     <polyline points="22 4 12 14.01 9 11.01" />
   </svg>
 );
 
 const ShieldCheckIcon = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
     <path d="m9 12 2 2 4-4" />
   </svg>
 );
 
-// ── Complete 6 ROMS MNTD Domains ─────────────────────────────────────────────
-const MNTD_DOMAINS = [
+const ArrowRightIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <line x1="5" y1="12" x2="19" y2="12" />
+    <polyline points="12 5 19 12 12 19" />
+  </svg>
+);
+
+const DnaIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M2 15c6.667-6 13.333 0 20-6" />
+    <path d="M9 22c1.798-1.998 2.518-3.995 2.807-5.993" />
+    <path d="M15 2c-1.798 1.998-2.518 3.995-2.807 5.993" />
+    <path d="M17 6l-2.5-2.5" />
+    <path d="M14 8l-1-1" />
+    <path d="M7 18l2.5 2.5" />
+    <path d="M3.5 14.5l.5.5" />
+    <path d="M20 9l.5.5" />
+    <path d="M6.5 12.5l1 1" />
+    <path d="M16.5 10.5l1 1" />
+    <path d="M10 16l1.5 1.5" />
+  </svg>
+);
+
+const MicroscopeIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M6 18h8" />
+    <path d="M3 22h18" />
+    <path d="M14 22a7 7 0 1 0 0-14h-1" />
+    <path d="M9 14h2" />
+    <path d="M9 12a2 2 0 0 1-2-2V6h6v4a2 2 0 0 1-2 2Z" />
+    <path d="M12 6V3a1 1 0 0 0-1-1H9a1 1 0 0 0-1 1v3" />
+  </svg>
+);
+
+const ActivityPulseIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+  </svg>
+);
+
+const GraduationIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M22 10v6M2 10l10-5 10 5-10 5z" />
+    <path d="M6 12v5c3 3 9 3 12 0v-5" />
+  </svg>
+);
+
+const BoxIcon = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+    <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+    <line x1="12" y1="22.08" x2="12" y2="12" />
+  </svg>
+);
+
+const UsersIcon = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+    <circle cx="9" cy="7" r="4" />
+    <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+    <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+  </svg>
+);
+
+const FlaskIcon = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M9 3h6" />
+    <path d="M10 3v6l-4 9a2 2 0 0 0 1.8 3h8.4a2 2 0 0 0 1.8-3l-4-9V3" />
+    <path d="M8.5 14h7" />
+  </svg>
+);
+
+const ClipboardCheckIcon = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="8" y="2" width="8" height="4" rx="1" ry="1" />
+    <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+    <path d="m9 14 2 2 4-4" />
+  </svg>
+);
+
+const DatabaseIcon = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <ellipse cx="12" cy="5" rx="9" ry="3" />
+    <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" />
+    <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
+  </svg>
+);
+
+const ServerIcon = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="2" y="2" width="20" height="8" rx="2" ry="2" />
+    <rect x="2" y="14" width="20" height="8" rx="2" ry="2" />
+    <line x1="6" y1="6" x2="6.01" y2="6" />
+    <line x1="6" y1="18" x2="6.01" y2="18" />
+  </svg>
+);
+
+const WalletIcon = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4" />
+    <path d="M3 5v14a2 2 0 0 0 2 2h16v-5" />
+    <path d="M18 12a2 2 0 0 0 0 4h4v-4Z" />
+  </svg>
+);
+
+const ScaleIcon = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z" />
+    <path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z" />
+    <path d="M7 21h10" />
+    <path d="M12 3v18" />
+    <path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2" />
+  </svg>
+);
+
+// ── AHRI MNTD Directorate Scientific Focus Pillars (Grounded in ahri.gov.et) ──
+const MNTD_RESEARCH_PILLARS = [
   {
-    icon: "📦",
-    category: "Operations",
-    title: "General & Laboratory Inventory",
-    desc: "Master stock items catalog, central store walk-in disbursements, low-threshold alarms, automated unit reconciliations, and departmental material allocations.",
-    badge: "Core Operations",
-    accent: "#10b981",
+    id: "malaria",
+    icon: <DnaIcon />,
+    accent: "#34d399",
+    title: "Malaria Genomics, Vectors & Vaccines",
+    desc: "Spearheading the Horn of Africa Malaria Molecular Surveillance (HAMMS) network to track antimalarial drug resistance, P. falciparum hrp2/3 gene deletions, invasive urban Anopheles stephensi vectors, and R21/Matrix-M vaccine implementation.",
+    tags: ["HAMMS", "pfhrp2/3 Deletions", "An. stephensi", "R21 / MAVILDE"],
   },
   {
-    icon: "👥",
-    category: "Workforce",
-    title: "Human Resources & Duty Stations",
-    desc: "Staff duty station tracking (HQ Alert Campus, Adama Training Center, field posts), researcher onboarding, personnel qualifications, and role-based clearance.",
-    badge: "Staff Governance",
-    accent: "#06b6d4",
+    id: "leishmaniasis",
+    icon: <MicroscopeIcon />,
+    accent: "#38bdf8",
+    title: "Leishmaniasis & Therapeutic Innovation",
+    desc: "Leading multi-arm, multi-stage clinical trials (such as MAMS4CL with global EDCTP3 consortia) alongside diagnostic and pharmacokinetic research to optimize safe, accessible treatments for cutaneous and visceral leishmaniasis.",
+    tags: ["MAMS4CL", "Cutaneous & Visceral", "GCP Phase I–IV"],
   },
   {
-    icon: "🧪",
-    category: "Cold-Chain",
-    title: "Reagents & Molecular Assays",
-    desc: "Concentration-based tracking (PCR primers, master mixes, enzymes), reconstitutions, -80°C/-20°C/4°C cold chain verification, and batch lot traceability.",
-    badge: "Precision Cold-Chain",
-    accent: "#3b82f6",
+    id: "ntds",
+    icon: <ActivityPulseIcon />,
+    accent: "#a78bfa",
+    title: "Podoconiosis, Schistosomiasis & Helminths",
+    desc: "Generating operational and epidemiological evidence for high-burden neglected tropical diseases, advancing disease mapping, integrated diagnostics, morbidity management, and community-level prevention across rural regions.",
+    tags: ["Podoconiosis", "Schistosomiasis", "STH Mapping"],
   },
   {
-    icon: "🧬",
+    id: "capacity",
+    icon: <GraduationIcon />,
+    accent: "#fbbf24",
+    title: "Capacity Building & Policy Translation",
+    desc: "Training Ethiopia’s next generation of MSc and PhD biomedical researchers, strengthening regional molecular laboratories, and translating evidence into Federal Ministry of Health & WHO elimination strategies.",
+    tags: ["MSc / PhD Mentorship", "ISO 15189 Labs", "MOH Policy"],
+  },
+];
+
+// ── Complete 10 ROMS Operational Domains (Aligned with DOMAIN_CATALOG) ────────
+const ROMS_DOMAINS = [
+  {
+    icon: <DnaIcon />,
     category: "Biobank",
-    title: "Biospecimens & Cryo-Repository",
-    desc: "Deep-freeze cryovials, dried blood spots (DBS), mosquito tissue banks, genomic DNA/RNA extracts, and full donor-to-aliquot chain of custody.",
+    title: "Biospecimen & Biorepository",
+    desc: "Sample collection intake, dried blood spots (DBS), mosquito tissue archives, cryo-repository cold chain, and full donor-to-aliquot chain of custody.",
     badge: "GCLP Biobank",
     accent: "#8b5cf6",
   },
   {
-    icon: "📋",
-    category: "Compliance",
-    title: "Quality Management & SOP Control",
-    desc: "Standard Operating Procedures (SOP) lifecycles, CAPA non-conformance tracking, equipment maintenance schedules, and ISO 15189 accreditation readiness.",
-    badge: "ISO 15189 Ready",
+    icon: <BoxIcon />,
+    category: "Supply Chain",
+    title: "Lab Inventory & Supply Chain",
+    desc: "Master stock catalog, central store check-in/check-out, equipment & instrument tracking, procurement workflows, and departmental allocations.",
+    badge: "Core Stock",
+    accent: "#10b981",
+  },
+  {
+    icon: <FlaskIcon />,
+    category: "Cold-Chain",
+    title: "Reagent Inventory",
+    desc: "Concentration-based tracking for PCR primers, master mixes, and enzymes, reconstitutions, -80°C / -20°C / 4°C storage checks, and lot traceability.",
+    badge: "Assay Grade",
+    accent: "#3b82f6",
+  },
+  {
+    icon: <ClipboardCheckIcon />,
+    category: "Quality",
+    title: "SOPs & Quality Management",
+    desc: "Standard Operating Procedure (SOP) authoring & control, personnel training acknowledgment, internal audits, CAPA tracking, and ISO 15189 readiness.",
+    badge: "ISO 15189",
     accent: "#f59e0b",
   },
   {
-    icon: "🔬",
-    category: "Research",
-    title: "Field Trials & Project Portfolios",
-    desc: "Integrated logistical governance across 25 active clinical cohorts, therapeutic efficacy studies (TES), and regional vector surveillance programs.",
-    badge: "25 Active Grants",
+    icon: <MicroscopeIcon />,
+    category: "Laboratory",
+    title: "Lab Workflow & Experiments",
+    desc: "Protocol design & tracking, instrument scheduling, batch run management, assay validation, and structured experimental QC capture.",
+    badge: "Assay Ops",
     accent: "#ec4899",
+  },
+  {
+    icon: <DatabaseIcon />,
+    category: "Informatics",
+    title: "Research Data Management",
+    desc: "Electronic data capture (EDC), validation & cleaning pipelines, metadata standards compliance, statistical workflows, and controlled data archiving.",
+    badge: "FAIR Data",
+    accent: "#06b6d4",
+  },
+  {
+    icon: <ServerIcon />,
+    category: "Platform",
+    title: "Infrastructure & IT Services",
+    desc: "Platform administration, security governance, HPC & bioinformatics integrations, environmental monitoring, and continuity management.",
+    badge: "HPC & Security",
+    accent: "#64748b",
+  },
+  {
+    icon: <UsersIcon />,
+    category: "Workforce",
+    title: "HR & Staff Operations",
+    desc: "Recruitment & onboarding across Addis Ababa headquarters and field duty stations, training & competency records, scheduling, and staff clearance.",
+    badge: "Staff Governance",
+    accent: "#14b8a6",
+  },
+  {
+    icon: <WalletIcon />,
+    category: "Grants",
+    title: "Finance & Grant Management",
+    desc: "Pre-award & post-award grant monitoring across 25 historical and ongoing study portfolios, budgets, funder reporting, and sub-award controls.",
+    badge: "25 Study Grants",
+    accent: "#22c55e",
+  },
+  {
+    icon: <ScaleIcon />,
+    category: "Ethics",
+    title: "Regulatory, Ethics & Compliance",
+    desc: "Ethics board submissions, regulatory affairs approvals, GCP compliance registers, adverse event reporting, and inspection-ready trial master files.",
+    badge: "GCP Compliant",
+    accent: "#eab308",
   },
 ];
 
-// All 25 Authoritative Research Projects
-const ALL_25_PROJECTS = [
-  { name: "ACHIDES", focus: "Diagnostics" },
-  { name: "AnoSTEP", focus: "Invasive Vector" },
-  { name: "CDC", focus: "Public Health" },
-  { name: "ColGo", focus: "Entomology" },
-  { name: "Dessicate", focus: "Ecology" },
-  { name: "DRIVAX", focus: "Immunology" },
-  { name: "EMAGEN", focus: "Genomics" },
-  { name: "Gov't", focus: "National Policy" },
-  { name: "HAMMS", focus: "Molecular Surv." },
-  { name: "INDIE", focus: "Clinical Trials" },
-  { name: "INDIE2", focus: "Phase II" },
-  { name: "MNTD", focus: "Directorate Core" },
-  { name: "OptiVivax", focus: "P. vivax" },
-  { name: "Preg", focus: "Maternal Health" },
-  { name: "PvGam", focus: "Gametocytes" },
-  { name: "PvSTATEM", focus: "Transmission" },
-  { name: "PvTBI", focus: "Immunity" },
-  { name: "PvTrans", focus: "Dynamics" },
-  { name: "StephBio", focus: "An. stephensi" },
-  { name: "StephColonoy", focus: "Insectary" },
-  { name: "TES2021", focus: "Drug Efficacy" },
-  { name: "TES2023", focus: "Drug Efficacy" },
-  { name: "TMDA", focus: "Surveillance" },
-  { name: "UrbanMalaria", focus: "Urban Ecology" },
-  { name: "VISPA", focus: "Spatial Mapping" },
+type ProjectCategory = "all" | "malaria-vectors" | "clinical-trials" | "genomics-policy";
+
+// All 25 Authoritative Research Projects (Historical & Ongoing)
+const ALL_25_PROJECTS: { name: string; focus: string; group: Exclude<ProjectCategory, "all"> }[] = [
+  { name: "ACHIDES", focus: "Diagnostics", group: "genomics-policy" },
+  { name: "AnoSTEP", focus: "Invasive Vector", group: "malaria-vectors" },
+  { name: "CDC", focus: "Public Health", group: "genomics-policy" },
+  { name: "ColGo", focus: "Entomology", group: "malaria-vectors" },
+  { name: "Dessicate", focus: "Ecology", group: "malaria-vectors" },
+  { name: "DRIVAX", focus: "Immunology", group: "clinical-trials" },
+  { name: "EMAGEN", focus: "Genomics", group: "genomics-policy" },
+  { name: "Gov't", focus: "National Policy", group: "genomics-policy" },
+  { name: "HAMMS", focus: "Molecular Surv.", group: "genomics-policy" },
+  { name: "INDIE", focus: "Clinical Trials", group: "clinical-trials" },
+  { name: "INDIE2", focus: "Phase II", group: "clinical-trials" },
+  { name: "MNTD", focus: "Directorate Core", group: "genomics-policy" },
+  { name: "OptiVivax", focus: "P. vivax", group: "clinical-trials" },
+  { name: "Preg", focus: "Maternal Health", group: "clinical-trials" },
+  { name: "PvGam", focus: "Gametocytes", group: "malaria-vectors" },
+  { name: "PvSTATEM", focus: "Transmission", group: "clinical-trials" },
+  { name: "PvTBI", focus: "Immunity", group: "clinical-trials" },
+  { name: "PvTrans", focus: "Dynamics", group: "malaria-vectors" },
+  { name: "StephBio", focus: "An. stephensi", group: "malaria-vectors" },
+  { name: "StephColonoy", focus: "Insectary", group: "malaria-vectors" },
+  { name: "TES2021", focus: "Drug Efficacy", group: "clinical-trials" },
+  { name: "TES2023", focus: "Drug Efficacy", group: "clinical-trials" },
+  { name: "TMDA", focus: "Surveillance", group: "genomics-policy" },
+  { name: "UrbanMalaria", focus: "Urban Ecology", group: "malaria-vectors" },
+  { name: "VISPA", focus: "Spatial Mapping", group: "genomics-policy" },
 ];
 
-// ── Reusable input with interactive hover & glow ─────────────────────────────
+const PROJECT_FILTERS: { key: ProjectCategory; label: string }[] = [
+  { key: "all", label: "All (25)" },
+  { key: "malaria-vectors", label: "Vectors & Ecology" },
+  { key: "clinical-trials", label: "Trials & Efficacy" },
+  { key: "genomics-policy", label: "Genomics & Policy" },
+];
+
+function evaluatePasswordStrength(pw: string): { score: number; label: string; color: string } {
+  if (!pw) return { score: 0, label: "", color: "transparent" };
+  let score = 0;
+  if (pw.length >= 8) score += 1;
+  if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score += 1;
+  if (/\d/.test(pw)) score += 1;
+  if (/[^A-Za-z0-9]/.test(pw) || pw.length >= 12) score += 1;
+
+  if (score <= 1) return { score: 1, label: "Weak", color: "#ef4444" };
+  if (score === 2) return { score: 2, label: "Fair", color: "#f59e0b" };
+  if (score === 3) return { score: 3, label: "Good", color: "#06b6d4" };
+  return { score: 4, label: "Strong", color: "#10b981" };
+}
+
+// ── Reusable Input Field ─────────────────────────────────────────────────────
 interface InputFieldProps {
   id: string;
   type: string;
@@ -152,151 +382,75 @@ interface InputFieldProps {
   icon: React.ReactNode;
   rightSlot?: React.ReactNode;
   autoComplete?: string;
+  onKeyUp?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
+  onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
+  autoFocus?: boolean;
+  clearable?: boolean;
 }
 
-const InputField: React.FC<InputFieldProps> = ({ id, type, value, onChange, placeholder, required, icon, rightSlot, autoComplete }) => {
-  const [focused, setFocused] = useState(false);
-  const [hovered, setHovered] = useState(false);
-
-  return (
-    <div
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      style={{
-        display: "flex",
-        alignItems: "center",
-        borderRadius: "10px",
-        background: "var(--color-surface)",
-        border: `1.5px solid ${focused ? "var(--color-primary)" : hovered ? "rgba(16, 185, 129, 0.45)" : "var(--color-border)"}`,
-        boxShadow: focused
-          ? "0 0 0 3px rgba(16, 185, 129, 0.2), 0 2px 6px rgba(16, 185, 129, 0.1)"
-          : hovered
-          ? "0 2px 8px rgba(0, 0, 0, 0.04)"
-          : "none",
-        transition: "all 0.2s cubic-bezier(0.16, 1, 0.3, 1)",
-        overflow: "hidden",
-      }}
-    >
-      <span
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          width: 40,
-          flexShrink: 0,
-          color: focused ? "var(--color-primary)" : hovered ? "#34d399" : "var(--color-text-muted)",
-          transition: "color 0.2s",
-        }}
-      >
-        {icon}
-      </span>
-      <input
-        id={id}
-        type={type}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        required={required}
-        autoComplete={autoComplete}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        style={{
-          flex: 1,
-          padding: "11px 12px 11px 0",
-          background: "none",
-          border: "none",
-          outline: "none",
-          color: "var(--color-text)",
-          fontSize: "13px",
-          fontFamily: "inherit",
-          minWidth: 0,
-        }}
-      />
-      {rightSlot && (
-        <span style={{ display: "flex", alignItems: "center", paddingRight: 10 }}>
-          {rightSlot}
-        </span>
-      )}
-    </div>
-  );
-};
-
-// ── Primary Button with Shimmer & Hover Lift ──────────────────────────────────
-const PrimaryButton: React.FC<{
-  type?: "submit" | "button";
-  disabled?: boolean;
-  onClick?: () => void;
-  children: React.ReactNode;
-  fullWidth?: boolean;
-}> = ({ type = "button", disabled, onClick, children, fullWidth = true }) => {
-  const [hovered, setHovered] = useState(false);
-
-  return (
-    <button
+const InputField: React.FC<InputFieldProps> = ({
+  id,
+  type,
+  value,
+  onChange,
+  placeholder,
+  required,
+  icon,
+  rightSlot,
+  autoComplete,
+  onKeyUp,
+  onKeyDown,
+  autoFocus,
+  clearable,
+}) => (
+  <div className="roms-input-wrap">
+    <span className="roms-input-icon">{icon}</span>
+    <input
+      id={id}
       type={type}
-      disabled={disabled}
-      onClick={onClick}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      style={{
-        width: fullWidth ? "100%" : undefined,
-        padding: "11px 20px",
-        background: disabled
-          ? "var(--color-border)"
-          : hovered
-          ? "linear-gradient(135deg, #059669 0%, #047857 100%)"
-          : "linear-gradient(135deg, var(--color-primary) 0%, #059669 100%)",
-        color: "#ffffff",
-        border: "none",
-        borderRadius: "10px",
-        fontSize: "13.5px",
-        fontWeight: 700,
-        cursor: disabled ? "not-allowed" : "pointer",
-        boxShadow: disabled
-          ? "none"
-          : hovered
-          ? "0 8px 24px rgba(16, 185, 129, 0.4), 0 2px 6px rgba(16, 185, 129, 0.2)"
-          : "0 4px 14px rgba(16, 185, 129, 0.26)",
-        transform: !disabled && hovered ? "translateY(-1.5px)" : "translateY(0)",
-        transition: "all 0.2s cubic-bezier(0.16, 1, 0.3, 1)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 8,
-        letterSpacing: "0.01em",
-      }}
-    >
-      {children}
-    </button>
-  );
-};
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={placeholder}
+      required={required}
+      autoComplete={autoComplete}
+      onKeyUp={onKeyUp}
+      onKeyDown={onKeyDown}
+      autoFocus={autoFocus}
+      className="roms-input-control"
+    />
+    {(rightSlot || (clearable && value)) && (
+      <span className="roms-input-right">
+        {clearable && value && (
+          <button
+            type="button"
+            className="roms-clear-btn"
+            onClick={() => onChange("")}
+            aria-label={`Clear ${id}`}
+            tabIndex={-1}
+          >
+            <CloseIcon />
+          </button>
+        )}
+        {rightSlot}
+      </span>
+    )}
+  </div>
+);
 
-// ── Error Banner ──────────────────────────────────────────────────────────────
+// ── Error Banner ─────────────────────────────────────────────────────────────
 const ErrorBanner: React.FC<{ message: string }> = ({ message }) => (
-  <div
-    style={{
-      display: "flex",
-      alignItems: "flex-start",
-      gap: 10,
-      padding: "10px 14px",
-      background: "rgba(239, 68, 68, 0.08)",
-      border: "1px solid rgba(239, 68, 68, 0.25)",
-      borderRadius: "8px",
-      fontSize: "12px",
-      color: "#dc2626",
-      lineHeight: 1.5,
-    }}
-  >
+  <div className="roms-error-banner" role="alert" aria-live="polite">
     <svg
       width="15"
       height="15"
       viewBox="0 0 24 24"
       fill="none"
-      stroke="#dc2626"
+      stroke="currentColor"
       strokeWidth="2.5"
       strokeLinecap="round"
       strokeLinejoin="round"
       style={{ flexShrink: 0, marginTop: 1 }}
+      aria-hidden="true"
     >
       <circle cx="12" cy="12" r="10" />
       <line x1="15" y1="9" x2="9" y2="15" />
@@ -306,73 +460,20 @@ const ErrorBanner: React.FC<{ message: string }> = ({ message }) => (
   </div>
 );
 
-// ── Tab Switcher with interactive hover states ─────────────────────────────
-const TabSwitcher: React.FC<{ isSignUp: boolean; onSwitch: (v: boolean) => void }> = ({ isSignUp, onSwitch }) => {
-  const [hoveredTab, setHoveredTab] = useState<boolean | null>(null);
-
-  return (
-    <div
-      style={{
-        display: "flex",
-        background: "var(--color-surface-offset, rgba(0, 0, 0, 0.04))",
-        borderRadius: "10px",
-        padding: 3,
-        border: "1px solid var(--color-border)",
-      }}
-    >
-      {[false, true].map((val) => {
-        const isActive = isSignUp === val;
-        const isHovered = hoveredTab === val && !isActive;
-        return (
-          <button
-            key={String(val)}
-            type="button"
-            onClick={() => onSwitch(val)}
-            onMouseEnter={() => setHoveredTab(val)}
-            onMouseLeave={() => setHoveredTab(null)}
-            style={{
-              flex: 1,
-              padding: "8px 14px",
-              borderRadius: "8px",
-              border: "none",
-              background: isActive
-                ? "var(--color-surface)"
-                : isHovered
-                ? "rgba(16, 185, 129, 0.14)"
-                : "transparent",
-              color: isActive
-                ? "var(--color-text)"
-                : isHovered
-                ? "var(--color-primary)"
-                : "var(--color-text-muted)",
-              fontWeight: isActive ? 700 : isHovered ? 600 : 500,
-              fontSize: "12px",
-              cursor: "pointer",
-              boxShadow: isActive
-                ? "0 2px 6px rgba(0,0,0,0.08)"
-                : isHovered
-                ? "0 1px 4px rgba(16, 185, 129, 0.18)"
-                : "none",
-              transition: "all 0.18s cubic-bezier(0.16, 1, 0.3, 1)",
-              letterSpacing: "0.01em",
-            }}
-          >
-            {val ? "Create Account" : "Sign In"}
-          </button>
-        );
-      })}
-    </div>
-  );
-};
-
-// ── Main LoginPage Component ──────────────────────────────────────────────────
+// ── Main LoginPage Component ─────────────────────────────────────────────────
 export default function LoginPage() {
   const navigate = useNavigate();
   const { login } = useAuth();
+  const { theme } = useTheme();
+
+  // Modal state: triggered from Top-Right Login Icon (or Hero CTA)
+  const [isLoginOpen, setIsLoginOpen] = useState(false);
+
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [capsLockOn, setCapsLockOn] = useState(false);
   const [displayName, setDisplayName] = useState("");
   const [showVerification, setShowVerification] = useState(false);
   const [verificationEmail, setVerificationEmail] = useState("");
@@ -380,36 +481,37 @@ export default function LoginPage() {
   const [devCode, setDevCode] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [cardHovered, setCardHovered] = useState(false);
 
+  // Interactive Showcase Frontend State
+  const [activePillar, setActivePillar] = useState<string>("malaria");
+  const [projectCategory, setProjectCategory] = useState<ProjectCategory>("all");
+  const [projectSearch, setProjectSearch] = useState("");
+
+  const isEmailValid = useMemo(() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()), [email]);
+  const passwordStrength = useMemo(() => evaluatePasswordStrength(password), [password]);
+
+  const openLoginModal = (signUpTab = false) => {
+    setIsSignUp(signUpTab);
+    setError("");
+    setIsLoginOpen(true);
+  };
+
+  const closeLoginModal = () => {
+    if (loading) return;
+    setIsLoginOpen(false);
+  };
+
+  // Close modal with Escape key
   useEffect(() => {
-    let interval: any;
-    const initGoogle = () => {
-      const google = (window as any).google;
-      if (google && google.accounts) {
-        clearInterval(interval);
-        google.accounts.id.initialize({
-          client_id:
-            import.meta.env.VITE_GOOGLE_CLIENT_ID ||
-            "575925483255-v7vbqh1umjliu65kebqb7n5o60opob30.apps.googleusercontent.com",
-          callback: handleGoogleCredentialResponse,
-        });
-        const btnContainer = document.getElementById("google-signin-btn");
-        if (btnContainer) {
-          google.accounts.id.renderButton(btnContainer, {
-            theme: "outline",
-            size: "large",
-            width: 290,
-          });
-        }
+    if (!isLoginOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !loading) {
+        setIsLoginOpen(false);
       }
     };
-    if (!showVerification) {
-      initGoogle();
-      interval = setInterval(initGoogle, 1000);
-    }
-    return () => clearInterval(interval);
-  }, [showVerification]);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isLoginOpen, loading]);
 
   const handleGoogleLoginResponse = async (credential: string) => {
     setError("");
@@ -426,9 +528,48 @@ export default function LoginPage() {
     }
   };
 
-  const handleGoogleCredentialResponse = (response: any) => {
+  const googleCallbackRef = useRef<(response: any) => void>(() => undefined);
+  googleCallbackRef.current = (response: any) => {
     if (response.credential) handleGoogleLoginResponse(response.credential);
   };
+
+  useEffect(() => {
+    if (!isLoginOpen || showVerification) return;
+    let interval: ReturnType<typeof setInterval> | undefined;
+
+    const renderGoogleBtn = () => {
+      const google = (window as any).google;
+      if (google && google.accounts) {
+        if (interval) clearInterval(interval);
+        google.accounts.id.initialize({
+          client_id:
+            import.meta.env.VITE_GOOGLE_CLIENT_ID ||
+            "575925483255-v7vbqh1umjliu65kebqb7n5o60opob30.apps.googleusercontent.com",
+          callback: (resp: any) => googleCallbackRef.current(resp),
+        });
+        const btnContainer = document.getElementById("google-signin-btn");
+        if (btnContainer) {
+          const parentWidth = btnContainer.parentElement?.clientWidth || 290;
+          const responsiveWidth = Math.max(220, Math.min(340, parentWidth));
+          btnContainer.innerHTML = "";
+          google.accounts.id.renderButton(btnContainer, {
+            theme: theme === "dark" ? "filled_black" : "outline",
+            size: "large",
+            width: responsiveWidth,
+          });
+        }
+      }
+    };
+
+    renderGoogleBtn();
+    interval = setInterval(renderGoogleBtn, 500);
+    window.addEventListener("resize", renderGoogleBtn);
+
+    return () => {
+      if (interval) clearInterval(interval);
+      window.removeEventListener("resize", renderGoogleBtn);
+    };
+  }, [isLoginOpen, showVerification, theme]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -491,527 +632,368 @@ export default function LoginPage() {
     }
   };
 
+  const filteredProjects = useMemo(() => {
+    const q = projectSearch.trim().toLowerCase();
+    return ALL_25_PROJECTS.filter((p) => {
+      const matchesGroup = projectCategory === "all" || p.group === projectCategory;
+      const matchesQuery = !q || p.name.toLowerCase().includes(q) || p.focus.toLowerCase().includes(q);
+      return matchesGroup && matchesQuery;
+    });
+  }, [projectCategory, projectSearch]);
+
+  const checkCapsLock = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (typeof e.getModifierState === "function") {
+      setCapsLockOn(e.getModifierState("CapsLock"));
+    }
+  };
+
   return (
-    <div
-      style={{
-        height: "100vh",
-        width: "100vw",
-        display: "flex",
-        background: "var(--color-bg)",
-        color: "var(--color-text)",
-        position: "relative",
-        overflow: "hidden",
-      }}
-    >
-      <style>{`
-        /* Custom scrollbar for Left Showcase Panel */
-        .showcase-scroll-pane::-webkit-scrollbar {
-          width: 6px;
-        }
-        .showcase-scroll-pane::-webkit-scrollbar-track {
-          background: rgba(0, 0, 0, 0.2);
-        }
-        .showcase-scroll-pane::-webkit-scrollbar-thumb {
-          background: rgba(16, 185, 129, 0.35);
-          border-radius: 4px;
-        }
-        .showcase-scroll-pane::-webkit-scrollbar-thumb:hover {
-          background: rgba(52, 211, 153, 0.6);
-        }
+    <div className="roms-login-root">
+      {/* Subtle Biomedical Cellular & Grid Backdrop */}
+      <div className="roms-page-backdrop" aria-hidden="true">
+        <div className="roms-glow-orb-1" />
+        <div className="roms-glow-orb-2" />
+        <svg width="100%" height="100%" style={{ opacity: 0.14, position: "absolute", inset: 0 }} xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <pattern id="ahriMicroGrid" width="56" height="56" patternUnits="userSpaceOnUse">
+              <circle cx="28" cy="28" r="1.2" fill="#34d399" />
+              <path d="M 56 0 L 0 0 0 56" fill="none" stroke="rgba(52, 211, 153, 0.12)" strokeWidth="0.75" />
+            </pattern>
+          </defs>
+          <rect width="100%" height="100%" fill="url(#ahriMicroGrid)" />
+          <g transform="translate(920, 120)" stroke="rgba(52, 211, 153, 0.25)" fill="none" strokeWidth="1.4">
+            <circle cx="80" cy="80" r="64" strokeDasharray="5 4" />
+            <circle cx="80" cy="80" r="38" stroke="rgba(6, 182, 212, 0.25)" />
+            <circle cx="64" cy="64" r="10" fill="rgba(16, 185, 129, 0.22)" stroke="#34d399" />
+            <circle cx="61" cy="61" r="2.5" fill="#ffffff" />
+          </g>
+        </svg>
+      </div>
 
-        /* Malaria parasite & vector animated pulse */
-        @keyframes floatCell {
-          0%, 100% { transform: translateY(0px) rotate(0deg); }
-          50% { transform: translateY(-8px) rotate(2deg); }
-        }
-        @keyframes radarSweep {
-          0% { transform: rotate(0deg); }
-          100% { transform: rotate(360deg); }
-        }
-
-        .login-grid-wrapper {
-          display: flex;
-          width: 100%;
-          height: 100vh;
-          overflow: hidden;
-        }
-
-        /* Left Showcase: Scrollable & Rich (approx 72-75% screen width on desktop) */
-        .showcase-scroll-pane {
-          flex: 1;
-          height: 100vh;
-          overflow-y: auto;
-          overflow-x: hidden;
-          background: radial-gradient(circle at 10% 15%, #082438 0%, #051824 55%, #020c13 100%);
-          color: #ffffff;
-          padding: 44px 52px 60px;
-          position: relative;
-        }
-
-        /* Right Auth Panel: Static 28% screen width (min 380px), centered card with aura glow */
-        .static-auth-pane {
-          flex: 0 0 28%;
-          min-width: 380px;
-          max-width: 440px;
-          height: 100vh;
-          overflow: hidden;
-          position: relative;
-          background: var(--color-bg);
-          border-left: 1px solid var(--color-border);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          padding: 24px;
-        }
-
-        /* Domain card interactive hover */
-        .mntd-domain-card {
-          transition: transform 0.22s ease, border-color 0.22s ease, background 0.22s ease, box-shadow 0.22s ease;
-        }
-        .mntd-domain-card:hover {
-          transform: translateY(-3px);
-          border-color: rgba(52, 211, 153, 0.5) !important;
-          background: rgba(255, 255, 255, 0.055) !important;
-          box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3), 0 0 15px rgba(16, 185, 129, 0.12) !important;
-        }
-
-        /* Project badge hover */
-        .project-pill {
-          transition: all 0.15s ease;
-        }
-        .project-pill:hover {
-          transform: translateY(-1.5px);
-          background: rgba(52, 211, 153, 0.18) !important;
-          border-color: rgba(52, 211, 153, 0.5) !important;
-          color: #6ee7b7 !important;
-        }
-
-        @media (max-width: 1080px) {
-          .login-grid-wrapper {
-            flex-direction: column;
-            overflow-y: auto;
-          }
-          .showcase-scroll-pane {
-            display: none;
-          }
-          .static-auth-pane {
-            flex: 1;
-            min-width: 100%;
-            max-width: 100%;
-            height: auto;
-            min-height: 100vh;
-            border-left: none;
-            overflow: visible;
-          }
-        }
-      `}</style>
-
-      <div className="login-grid-wrapper">
-        {/* ══════════════════════════════════════════════════════════════════════
-            LEFT PANE: SCROLLABLE AHRI - MNTD MALARIA & RESEARCH SHOWCASE
-           ══════════════════════════════════════════════════════════════════════ */}
-        <div className="showcase-scroll-pane">
-          {/* Malaria Parasite & Vector Cellular SVG Background Motif */}
-          <div
-            style={{
-              position: "absolute",
-              inset: 0,
-              pointerEvents: "none",
-              overflow: "hidden",
-              zIndex: 0,
-            }}
-          >
-            {/* Ambient biological aura gradients */}
-            <div
-              style={{
-                position: "absolute",
-                top: "-10%",
-                right: "5%",
-                width: 650,
-                height: 650,
-                borderRadius: "50%",
-                background: "radial-gradient(circle, rgba(16, 185, 129, 0.16) 0%, transparent 68%)",
-                filter: "blur(30px)",
-              }}
-            />
-            <div
-              style={{
-                position: "absolute",
-                bottom: "10%",
-                left: "-5%",
-                width: 550,
-                height: 550,
-                borderRadius: "50%",
-                background: "radial-gradient(circle, rgba(6, 182, 212, 0.14) 0%, transparent 70%)",
-                filter: "blur(30px)",
-              }}
-            />
-
-            {/* Subtle Malaria Erythrocyte & Molecular Mesh Pattern */}
-            <svg
-              width="100%"
-              height="100%"
-              style={{ opacity: 0.18, position: "absolute", inset: 0 }}
-              xmlns="http://www.w3.org/2000/svg"
-            >
-              <defs>
-                <pattern id="malariaGrid" width="60" height="60" patternUnits="userSpaceOnUse">
-                  <circle cx="30" cy="30" r="1.5" fill="#34d399" />
-                  <path d="M 60 0 L 0 0 0 60" fill="none" stroke="rgba(52, 211, 153, 0.12)" strokeWidth="0.8" />
-                </pattern>
-              </defs>
-              <rect width="100%" height="100%" fill="url(#malariaGrid)" />
-              {/* Decorative Plasmodium Ring-Stage / Red Blood Cell Silhouette */}
-              <g transform="translate(680, 120)" stroke="rgba(52, 211, 153, 0.3)" fill="none" strokeWidth="1.5">
-                <circle cx="80" cy="80" r="60" strokeDasharray="6 4" />
-                <circle cx="65" cy="65" r="14" fill="rgba(16, 185, 129, 0.25)" stroke="#34d399" strokeWidth="2" />
-                <circle cx="62" cy="62" r="3" fill="#ffffff" />
-                <text x="35" y="160" fill="rgba(52, 211, 153, 0.6)" fontSize="10" fontFamily="monospace">
-                  P. falciparum ring stage (hrp2/3)
-                </text>
-              </g>
-              {/* Decorative Vector Anopheles stephensi Wing-Venation Geometry */}
-              <g transform="translate(740, 520)" stroke="rgba(6, 182, 212, 0.25)" fill="none" strokeWidth="1.2">
-                <path d="M0,0 Q60,40 140,20 T260,10" />
-                <path d="M20,10 Q80,70 180,60" />
-                <path d="M50,30 Q120,100 220,90" />
-                <circle cx="260" cy="10" r="3" fill="#06b6d4" />
-                <text x="70" y="120" fill="rgba(6, 182, 212, 0.6)" fontSize="10" fontFamily="monospace">
-                  An. stephensi genomic vector marker
-                </text>
-              </g>
-            </svg>
+      {/* ══════════════════════════════════════════════════════════════════════
+          UNIFIED TOP BAR: INSTITUTIONAL BRAND (TOP-LEFT) & LOGIN ICON (TOP-RIGHT)
+         ══════════════════════════════════════════════════════════════════════ */}
+      <header className="roms-topbar">
+        <div className="roms-topbar-inner">
+          <div className="roms-topbar-left">
+            <div className="roms-brand-wrap">
+              <div className="roms-brand-logo">
+                <img src={logoAhri} alt="AHRI Emblem" />
+              </div>
+              <div className="roms-brand-text">
+                <div className="roms-brand-title">AHRI • MNTD Directorate</div>
+                <div className="roms-brand-sub">Armauer Hansen Research Institute • ROMS</div>
+              </div>
+            </div>
           </div>
 
-          {/* Foreground Scrollable Content */}
-          <div style={{ position: "relative", zIndex: 1, maxWidth: "860px" }}>
-            {/* Top Brand & Institutional Identity */}
-            <div style={{ display: "flex", alignItems: "center", gap: 18, marginBottom: 20 }}>
-              <div
-                style={{
-                  width: 62,
-                  height: 62,
-                  borderRadius: "50%",
-                  border: "2px solid #34d399",
-                  background: "#ffffff",
-                  padding: 3,
-                  boxShadow: "0 0 25px rgba(16, 185, 129, 0.35)",
-                  flexShrink: 0,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <img
-                  src={logoAhri}
-                  alt="AHRI Emblem"
-                  style={{ width: "100%", height: "100%", objectFit: "contain", borderRadius: "50%" }}
-                />
-              </div>
+          <div className="roms-topbar-right">
+            <span className="roms-location-pill">
+              <MapPinIcon />
+              <span>Addis Ababa, Ethiopia</span>
+            </span>
 
-              <div>
-                <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                  <span
-                    style={{
-                      fontSize: "11px",
-                      fontWeight: 800,
-                      letterSpacing: "0.08em",
-                      textTransform: "uppercase",
-                      color: "#34d399",
-                      background: "rgba(16, 185, 129, 0.15)",
-                      border: "1px solid rgba(52, 211, 153, 0.4)",
-                      padding: "2px 9px",
-                      borderRadius: "999px",
-                    }}
-                  >
-                    AHRI • MNTD DIRECTORATE
-                  </span>
-                  <span style={{ fontSize: "12px", color: "rgba(255,255,255,0.65)" }}>
-                    Armauer Hansen Research Institute • Addis Ababa, Ethiopia
-                  </span>
-                </div>
-                <div
-                  style={{
-                    fontSize: "24px",
-                    fontWeight: 800,
-                    letterSpacing: "-0.02em",
-                    marginTop: 4,
-                    color: "#ffffff",
-                    fontFamily: "var(--font-display, inherit)",
-                  }}
-                >
-                  Malaria & Neglected Tropical Diseases Division
-                </div>
-              </div>
-            </div>
-
-            {/* Scientific Mission Banner (HAMMS & Invasive Vector Focus) */}
-            <div
-              style={{
-                padding: "18px 22px",
-                background: "linear-gradient(135deg, rgba(255, 255, 255, 0.05) 0%, rgba(16, 185, 129, 0.06) 100%)",
-                backdropFilter: "blur(14px)",
-                border: "1px solid rgba(52, 211, 153, 0.25)",
-                borderRadius: "14px",
-                marginBottom: 28,
-              }}
+            {/* Top-Right Login Icon Trigger */}
+            <button
+              type="button"
+              className="roms-login-icon-btn"
+              onClick={() => openLoginModal(false)}
+              aria-label="Open ROMS Sign In form"
+              aria-haspopup="dialog"
+              aria-expanded={isLoginOpen}
+              title="Sign In to ROMS"
             >
-              <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
-                <span style={{ fontSize: "24px", lineHeight: 1 }}>🔬</span>
-                <div>
-                  <div style={{ fontSize: "13.5px", fontWeight: 700, color: "#6ee7b7", marginBottom: 4 }}>
-                    Operational Backbone for National Malaria Elimination & NTD Research
-                  </div>
-                  <div style={{ fontSize: "12.5px", lineHeight: 1.6, color: "rgba(255, 255, 255, 0.85)" }}>
-                    ROMS delivers authoritative operational custody for the <strong>MNTD Directorate</strong>:
-                    orchestrating the <strong>Horn of Africa Malaria Molecular Surveillance (HAMMS)</strong>,
-                    monitoring <em>P. falciparum hrp2/3</em> gene deletions, tracking invasive <em>Anopheles stephensi</em>
-                    vectors, and managing therapeutic efficacy studies (TES) across national field duty stations and the
-                    Nazareth (Adama) Malaria Training Center.
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* 6 Core ROMS Operational Domains (Including Inventory & HR) */}
-            <div style={{ marginBottom: 30 }}>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  marginBottom: 14,
-                }}
-              >
-                <div
-                  style={{
-                    fontSize: "12px",
-                    fontWeight: 800,
-                    letterSpacing: "0.06em",
-                    textTransform: "uppercase",
-                    color: "rgba(255, 255, 255, 0.6)",
-                  }}
-                >
-                  6 Core ROMS Operational Domains
-                </div>
-                <span style={{ fontSize: "11px", color: "#34d399", fontWeight: 600 }}>
-                  Unified MNTD Workspace
-                </span>
-              </div>
-
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(2, 1fr)",
-                  gap: 14,
-                }}
-              >
-                {MNTD_DOMAINS.map((dom, i) => (
-                  <div
-                    key={i}
-                    className="mntd-domain-card"
-                    style={{
-                      padding: "16px 18px",
-                      background: "rgba(255, 255, 255, 0.03)",
-                      border: "1px solid rgba(255, 255, 255, 0.08)",
-                      borderRadius: "12px",
-                      backdropFilter: "blur(10px)",
-                    }}
-                  >
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
-                        <span style={{ fontSize: "20px" }}>{dom.icon}</span>
-                        <span style={{ fontSize: "10.5px", fontWeight: 700, color: dom.accent, textTransform: "uppercase", letterSpacing: "0.04em" }}>
-                          {dom.category}
-                        </span>
-                      </div>
-                      <span
-                        style={{
-                          fontSize: "10px",
-                          fontWeight: 700,
-                          padding: "2px 7px",
-                          borderRadius: "999px",
-                          background: `${dom.accent}18`,
-                          color: dom.accent,
-                          border: `1px solid ${dom.accent}35`,
-                        }}
-                      >
-                        {dom.badge}
-                      </span>
-                    </div>
-
-                    <div style={{ fontSize: "13.5px", fontWeight: 700, color: "#ffffff", marginBottom: 5 }}>
-                      {dom.title}
-                    </div>
-                    <div style={{ fontSize: "12px", color: "rgba(255, 255, 255, 0.7)", lineHeight: 1.48 }}>
-                      {dom.desc}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Authoritative 25 Research Projects Grid */}
-            <div style={{ marginBottom: 28 }}>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  marginBottom: 12,
-                }}
-              >
-                <div
-                  style={{
-                    fontSize: "11.5px",
-                    fontWeight: 800,
-                    letterSpacing: "0.05em",
-                    textTransform: "uppercase",
-                    color: "rgba(255, 255, 255, 0.55)",
-                  }}
-                >
-                  Authorized MNTD Grant & Research Portfolios (25 Projects)
-                </div>
-                <span style={{ fontSize: "11px", color: "rgba(255,255,255,0.4)" }}>
-                  Cross-Domain Grant Governance
-                </span>
-              </div>
-
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
-                {ALL_25_PROJECTS.map((proj) => (
-                  <div
-                    key={proj.name}
-                    className="project-pill"
-                    style={{
-                      fontSize: "11.5px",
-                      fontWeight: 600,
-                      padding: "4px 10px",
-                      borderRadius: "7px",
-                      background: "rgba(255, 255, 255, 0.045)",
-                      border: "1px solid rgba(255, 255, 255, 0.09)",
-                      color: "rgba(255, 255, 255, 0.85)",
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 6,
-                      cursor: "default",
-                    }}
-                  >
-                    <strong>{proj.name}</strong>
-                    <span style={{ fontSize: "9.5px", color: "rgba(255, 255, 255, 0.45)" }}>
-                      • {proj.focus}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Institutional Duty Stations & Standards Footer */}
-            <div
-              style={{
-                paddingTop: 18,
-                borderTop: "1px solid rgba(255, 255, 255, 0.09)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                flexWrap: "wrap",
-                gap: 12,
-                fontSize: "11.5px",
-                color: "rgba(255, 255, 255, 0.55)",
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-                <ShieldCheckIcon />
-                <span>ISO 15189 • GCLP Compliant • Adama WHO-Alumni Center</span>
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span
-                  style={{
-                    width: 7,
-                    height: 7,
-                    borderRadius: "50%",
-                    background: "#34d399",
-                    boxShadow: "0 0 10px #34d399",
-                    display: "inline-block",
-                  }}
-                />
-                <span style={{ color: "#6ee7b7", fontWeight: 600 }}>AHRI Secure High-Assurance Intranet</span>
-              </div>
-            </div>
+              <span className="roms-login-icon-badge">
+                <LogInPortalIcon />
+              </span>
+              <span className="roms-login-icon-label">Sign In</span>
+            </button>
           </div>
         </div>
+      </header>
 
-        {/* ══════════════════════════════════════════════════════════════════════
-            RIGHT PANE: STATIC 28% COLUMN WITH CENTERED, GLOWING AUTH CARD
-           ══════════════════════════════════════════════════════════════════════ */}
-        <div className="static-auth-pane">
-          {/* Subtle Ambient Radial Glow behind the Auth Card */}
-          <div
-            style={{
-              position: "absolute",
-              width: 380,
-              height: 380,
-              borderRadius: "50%",
-              background: "radial-gradient(circle, rgba(16, 185, 129, 0.12) 0%, transparent 70%)",
-              pointerEvents: "none",
-              zIndex: 0,
-            }}
-          />
+      {/* ══════════════════════════════════════════════════════════════════════
+          UNIFIED FULL-WIDTH CONTENT CANVAS
+         ══════════════════════════════════════════════════════════════════════ */}
+      <main className="roms-main-container">
+        {/* ── AHRI MNTD Editorial Hero ──────────────────────────────────────── */}
+        <section className="roms-hero-card" aria-labelledby="ahri-mntd-hero-title">
+          <div className="roms-hero-grid">
+            <div>
+              <div className="roms-hero-eyebrow-row">
+                <span className="roms-live-pill">
+                  <span className="roms-live-dot" />
+                  AHRI Flagship Directorate
+                </span>
+                <span className="roms-hero-meta-chip">Est. 1970 • Ministry of Health, Ethiopia</span>
+                <span className="roms-hero-meta-chip">Horn of Africa Research Hub</span>
+              </div>
 
-          {/* Interactive Glowing Authentication Card (Permanent Glow + Hover Aura) */}
-          <div
-            onMouseEnter={() => setCardHovered(true)}
-            onMouseLeave={() => setCardHovered(false)}
-            style={{
-              width: "100%",
-              maxWidth: 370,
-              position: "relative",
-              zIndex: 1,
-              background: "var(--color-surface-2)",
-              border: `1px solid ${cardHovered ? "rgba(16, 185, 129, 0.55)" : "rgba(16, 185, 129, 0.35)"}`,
-              borderRadius: "18px",
-              boxShadow: cardHovered
-                ? "0 0 55px rgba(16, 185, 129, 0.30), 0 0 110px rgba(5, 150, 105, 0.18), 0 24px 55px rgba(0, 0, 0, 0.18)"
-                : "0 0 45px rgba(16, 185, 129, 0.22), 0 0 90px rgba(5, 150, 105, 0.10), 0 20px 50px rgba(0, 0, 0, 0.15)",
-              overflow: "hidden",
-              transition: "all 0.3s cubic-bezier(0.16, 1, 0.3, 1)",
-            }}
-          >
-            {/* Top Glowing Perimeter Accent Bar */}
-            <div
-              style={{
-                height: 3,
-                width: "100%",
-                background: "linear-gradient(90deg, #10b981 0%, #06b6d4 50%, #3b82f6 100%)",
-              }}
+              <h1 id="ahri-mntd-hero-title" className="roms-hero-title">
+                Advancing Biomedical &amp; Operational Science for{" "}
+                <span className="roms-hero-serif">Malaria Elimination</span> &amp;{" "}
+                <span className="roms-hero-serif">NTD Control</span>
+              </h1>
+
+              <p className="roms-hero-lead">
+                Established in Addis Ababa in 1970, the{" "}
+                <strong>Armauer Hansen Research Institute (AHRI)</strong> drives evidence-based tropical medicine
+                through its <strong>Malaria &amp; Neglected Tropical Diseases (MNTD) Directorate</strong>, uniting
+                molecular genomics, clinical trials, vector ecology, and MSc/PhD capacity building to guide national
+                and regional public health policy.
+              </p>
+
+              <div className="roms-hero-actions">
+                <button
+                  type="button"
+                  className="roms-hero-cta"
+                  onClick={() => openLoginModal(false)}
+                >
+                  <LogInPortalIcon />
+                  <span>Access ROMS Portal</span>
+                </button>
+                <a href="#roms-domains-heading" className="roms-hero-secondary-link">
+                  <span>Explore 10 Domains &amp; 25 Studies</span>
+                </a>
+              </div>
+            </div>
+
+            {/* Right Hero 2x2 Metrics Panel */}
+            <div className="roms-metrics-grid">
+              <div className="roms-metric-item">
+                <div className="roms-metric-val">1970</div>
+                <div className="roms-metric-lbl">Founded in Addis Ababa, Ethiopia</div>
+              </div>
+              <div className="roms-metric-item">
+                <div className="roms-metric-val">4 Pillars</div>
+                <div className="roms-metric-lbl">Malaria, Leishmania, NTDs &amp; Training</div>
+              </div>
+              <div className="roms-metric-item">
+                <div className="roms-metric-val">10 Domains</div>
+                <div className="roms-metric-lbl">Integrated ROMS Operational Modules</div>
+              </div>
+              <div className="roms-metric-item">
+                <div className="roms-metric-val">25 Projects</div>
+                <div className="roms-metric-lbl">MNTD Grant &amp; Study Portfolios</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* ── AHRI MNTD Core Scientific Focus Areas ─────────────────────────── */}
+        <section className="roms-section" aria-labelledby="mntd-focus-heading">
+          <div className="roms-section-head">
+            <span id="mntd-focus-heading" className="roms-section-kicker">
+              AHRI MNTD Core Scientific Focus
+            </span>
+            <span className="roms-section-tag">Biomedical • Clinical • Implementation</span>
+          </div>
+
+          <div className="roms-pillars-grid">
+            {MNTD_RESEARCH_PILLARS.map((pillar) => {
+              const isSelected = activePillar === pillar.id;
+              return (
+                <button
+                  key={pillar.id}
+                  type="button"
+                  onClick={() => setActivePillar(pillar.id)}
+                  className={`roms-pillar-card${isSelected ? " selected" : ""}`}
+                  aria-pressed={isSelected}
+                >
+                  <div className="roms-pillar-top">
+                    <span
+                      className="roms-pillar-icon-box"
+                      style={{
+                        background: `${pillar.accent}20`,
+                        border: `1px solid ${pillar.accent}45`,
+                        color: pillar.accent,
+                      }}
+                    >
+                      {pillar.icon}
+                    </span>
+                    <span className="roms-pillar-title">{pillar.title}</span>
+                  </div>
+                  <p className="roms-pillar-desc">{pillar.desc}</p>
+                  <div className="roms-pillar-tags">
+                    {pillar.tags.map((tag) => (
+                      <span key={tag} className="roms-pillar-tag">
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* ── Complete 10 ROMS Operational Domains ──────────────────────────── */}
+        <section className="roms-section" aria-labelledby="roms-domains-heading">
+          <div className="roms-section-head">
+            <span id="roms-domains-heading" className="roms-section-kicker">
+              10 ROMS Operational Domains
+            </span>
+            <span className="roms-section-tag">Unified MNTD Research Workspace</span>
+          </div>
+
+          <div className="roms-domains-grid">
+            {ROMS_DOMAINS.map((dom) => (
+              <div key={dom.title} className="roms-domain-card">
+                <div className="roms-domain-top">
+                  <div className="roms-domain-cat">
+                    <span
+                      className="roms-domain-icon"
+                      style={{
+                        background: `${dom.accent}1c`,
+                        border: `1px solid ${dom.accent}40`,
+                        color: dom.accent,
+                      }}
+                    >
+                      {dom.icon}
+                    </span>
+                    <span className="roms-domain-cat-label" style={{ color: dom.accent }}>
+                      {dom.category}
+                    </span>
+                  </div>
+                  <span
+                    className="roms-domain-badge"
+                    style={{
+                      background: `${dom.accent}1a`,
+                      color: dom.accent,
+                      border: `1px solid ${dom.accent}35`,
+                    }}
+                  >
+                    {dom.badge}
+                  </span>
+                </div>
+                <div className="roms-domain-title">{dom.title}</div>
+                <div className="roms-domain-desc">{dom.desc}</div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* ── Authoritative 25 Research Projects Explorer ───────────────────── */}
+        <section className="roms-section" aria-labelledby="roms-projects-heading">
+          <div className="roms-section-head">
+            <span id="roms-projects-heading" className="roms-section-kicker">
+              MNTD Grant &amp; Research Portfolios (25 Projects)
+            </span>
+            <span className="roms-section-tag">Historical &amp; Ongoing Study Governance</span>
+          </div>
+
+          <div className="roms-project-controls">
+            <div className="roms-filter-pills" role="tablist" aria-label="Filter research projects">
+              {PROJECT_FILTERS.map((f) => (
+                <button
+                  key={f.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={projectCategory === f.key}
+                  onClick={() => setProjectCategory(f.key)}
+                  className={`roms-filter-pill${projectCategory === f.key ? " active" : ""}`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+            <input
+              type="search"
+              value={projectSearch}
+              onChange={(e) => setProjectSearch(e.target.value)}
+              placeholder="Filter 25 projects…"
+              aria-label="Filter research projects by name or focus"
+              className="roms-project-search"
             />
+          </div>
 
-            {/* ── Verification Screen ────────────────────────────────────────── */}
+          <div className="roms-projects-grid">
+            {filteredProjects.map((proj) => (
+              <div key={proj.name} className="roms-project-pill">
+                <strong>{proj.name}</strong>
+                <span className="roms-project-focus">• {proj.focus}</span>
+              </div>
+            ))}
+            {filteredProjects.length === 0 && (
+              <span style={{ fontSize: "12px", color: "rgba(226, 232, 240, 0.6)" }}>
+                No projects match “{projectSearch}”.
+              </span>
+            )}
+          </div>
+        </section>
+
+        {/* ── Institutional Standards Footer ────────────────────────────────── */}
+        <footer className="roms-page-footer">
+          <div className="roms-footer-item">
+            <ShieldCheckIcon />
+            <span>ISO 15189 • GCLP Compliant • Addis Ababa &amp; Adama Training Center</span>
+          </div>
+          <div className="roms-footer-item">
+            <span className="roms-live-dot" style={{ width: 6, height: 6 }} />
+            <span style={{ color: "#6ee7b7", fontWeight: 600 }}>
+              ROMS v2.4 • AHRI Secure High-Assurance Intranet
+            </span>
+          </div>
+        </footer>
+      </main>
+
+      {/* ══════════════════════════════════════════════════════════════════════
+          ELEVATED LOGIN / REGISTRATION / VERIFICATION MODAL
+         ══════════════════════════════════════════════════════════════════════ */}
+      {isLoginOpen && (
+        <div
+          className="roms-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="roms-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeLoginModal();
+          }}
+        >
+          <div className="roms-auth-card">
+            <div className="roms-card-accent-bar" />
+            <button
+              type="button"
+              className="roms-modal-close"
+              onClick={closeLoginModal}
+              aria-label="Close sign in dialog"
+              disabled={loading}
+            >
+              <CloseIcon />
+            </button>
+
             {showVerification ? (
-              <div style={{ padding: "26px 22px" }}>
-                <div style={{ textAlign: "center", marginBottom: 18 }}>
+              /* ── Verification Screen ──────────────────────────────────────── */
+              <div className="roms-auth-card-body">
+                <div style={{ textAlign: "center" }}>
                   <div
                     style={{
-                      width: 48,
-                      height: 48,
+                      width: 52,
+                      height: 52,
                       borderRadius: "50%",
-                      background: "var(--color-primary-highlight, rgba(16, 185, 129, 0.12))",
+                      background: "var(--color-primary-soft, rgba(1, 105, 111, 0.12))",
                       color: "var(--color-primary)",
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
                       margin: "0 auto 10px",
-                      border: "1px solid var(--color-primary)",
+                      border: "1.5px solid var(--color-primary)",
+                      boxShadow: "0 4px 14px rgba(1, 105, 111, 0.16)",
                     }}
                   >
                     <MailIcon />
                   </div>
-                  <div style={{ fontSize: "16px", fontWeight: 800, color: "var(--color-text)" }}>
-                    Email Verification
+                  <div className="roms-auth-kicker" style={{ justifyContent: "center" }}>
+                    <ShieldCheckIcon />
+                    <span>Identity Verification</span>
                   </div>
-                  <div style={{ fontSize: "12px", color: "var(--color-text-muted)", marginTop: 2 }}>
-                    Code dispatched to:
-                  </div>
-                  <div style={{ fontSize: "12.5px", fontWeight: 700, color: "var(--color-text)", marginTop: 2 }}>
+                  <h2 id="roms-modal-title" className="roms-auth-heading" style={{ fontSize: "18px" }}>
+                    Verify Your Email
+                  </h2>
+                  <p className="roms-auth-subheading" style={{ marginTop: 4 }}>
+                    6-digit verification code dispatched to:
+                  </p>
+                  <div style={{ fontSize: "12.5px", fontWeight: 700, color: "var(--color-text)", marginTop: 3, wordBreak: "break-all" }}>
                     {verificationEmail}
                   </div>
                 </div>
@@ -1024,69 +1006,57 @@ export default function LoginPage() {
                       justifyContent: "center",
                       gap: 7,
                       padding: "8px 12px",
-                      marginBottom: 16,
-                      background: "rgba(16, 185, 129, 0.08)",
+                      background: "rgba(16, 185, 129, 0.09)",
                       border: "1px dashed var(--color-primary)",
-                      borderRadius: "8px",
+                      borderRadius: "10px",
                       fontSize: "11.5px",
                       color: "var(--color-primary)",
                       fontWeight: 600,
                     }}
                   >
                     <CheckCircleIcon />
-                    Demo Code: <strong style={{ letterSpacing: "0.15em", fontSize: "12.5px" }}>{devCode}</strong>
+                    <span>
+                      Demo Code: <strong style={{ letterSpacing: "0.15em", fontSize: "12.5px" }}>{devCode}</strong>
+                    </span>
                   </div>
                 )}
 
-                <form onSubmit={handleVerificationSubmit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                  <div>
-                    <label
-                      htmlFor="verificationCode"
-                      style={{
-                        display: "block",
-                        fontSize: "11.5px",
-                        fontWeight: 600,
-                        marginBottom: 5,
-                        color: "var(--color-text-muted)",
-                        textAlign: "center",
-                      }}
-                    >
+                <form onSubmit={handleVerificationSubmit} className="roms-auth-form">
+                  <div className="roms-field-group">
+                    <label htmlFor="verificationCode" className="roms-field-label" style={{ textAlign: "center" }}>
                       Enter 6-Digit Code
                     </label>
                     <input
                       id="verificationCode"
                       type="text"
+                      inputMode="numeric"
                       maxLength={6}
                       value={verificationCode}
                       onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, ""))}
                       required
+                      autoFocus
                       placeholder="· · · · · ·"
-                      style={{
-                        width: "100%",
-                        padding: "10px",
-                        border: "1.5px solid var(--color-border)",
-                        borderRadius: "8px",
-                        background: "var(--color-surface)",
-                        color: "var(--color-text)",
-                        fontSize: "20px",
-                        fontWeight: 800,
-                        letterSpacing: "0.25em",
-                        textAlign: "center",
-                        fontFamily: "inherit",
-                        outline: "none",
-                        boxSizing: "border-box",
-                        transition: "border-color 0.15s",
-                      }}
-                      onFocus={(e) => (e.target.style.borderColor = "var(--color-primary)")}
-                      onBlur={(e) => (e.target.style.borderColor = "var(--color-border)")}
+                      className="roms-verify-input"
                     />
+                    <div className="roms-otp-dots" aria-hidden="true">
+                      {[0, 1, 2, 3, 4, 5].map((idx) => (
+                        <span
+                          key={idx}
+                          className={`roms-otp-dot${idx < verificationCode.length ? " filled" : ""}`}
+                        />
+                      ))}
+                    </div>
                   </div>
 
                   {error && <ErrorBanner message={error} />}
 
-                  <PrimaryButton type="submit" disabled={loading || verificationCode.length < 6}>
+                  <button
+                    type="submit"
+                    disabled={loading || verificationCode.length < 6}
+                    className="roms-primary-btn"
+                  >
                     {loading ? "Verifying…" : "Confirm & Access Workspace"}
-                  </PrimaryButton>
+                  </button>
 
                   <button
                     type="button"
@@ -1096,23 +1066,15 @@ export default function LoginPage() {
                       setVerificationCode("");
                     }}
                     style={{
-                      padding: "8px",
-                      background: "none",
+                      padding: "9px",
+                      background: "transparent",
                       border: "1px solid var(--color-border)",
-                      borderRadius: "8px",
+                      borderRadius: "10px",
                       color: "var(--color-text-muted)",
-                      fontSize: "11.5px",
+                      fontSize: "12px",
                       fontWeight: 600,
                       cursor: "pointer",
                       transition: "all 0.15s ease",
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.background = "var(--color-surface-offset)";
-                      e.currentTarget.style.color = "var(--color-text)";
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.background = "none";
-                      e.currentTarget.style.color = "var(--color-text-muted)";
                     }}
                   >
                     ← Back to Sign In
@@ -1120,50 +1082,60 @@ export default function LoginPage() {
                 </form>
               </div>
             ) : (
-              /* ── Sign In / Register Screen ─────────────────────────────────── */
-              <div style={{ padding: "24px 22px", display: "flex", flexDirection: "column", gap: 16, minHeight: 512, boxSizing: "border-box", justifyContent: "space-between" }}>
-                {/* Header Welcome text with AHRI compact seal */}
-                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                  <div
-                    style={{
-                      width: 38,
-                      height: 38,
-                      borderRadius: "50%",
-                      border: "1.5px solid var(--color-primary)",
-                      background: "#ffffff",
-                      padding: 2,
-                      flexShrink: 0,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
-                  >
-                    <img
-                      src={logoAhri}
-                      alt="AHRI"
-                      style={{ width: "100%", height: "100%", objectFit: "contain", borderRadius: "50%" }}
-                    />
+              /* ── Sign In / Register Screen ────────────────────────────────── */
+              <div className="roms-auth-card-body">
+                {/* Header with Larger AHRI Seal */}
+                <div className="roms-auth-header">
+                  <div className="roms-auth-seal">
+                    <img src={logoAhri} alt="AHRI" />
                   </div>
                   <div>
-                    <h2 style={{ margin: 0, fontSize: "17px", fontWeight: 800, color: "var(--color-text)", letterSpacing: "-0.01em" }}>
+                    <div className="roms-auth-kicker">
+                      <span>ROMS Access Portal</span>
+                    </div>
+                    <h2 id="roms-modal-title" className="roms-auth-heading">
                       {isSignUp ? "Register Researcher" : "Sign In to ROMS"}
                     </h2>
-                    <p style={{ margin: "2px 0 0", fontSize: "11.5px", color: "var(--color-text-muted)" }}>
-                      AHRI • Malaria & NTDs Directorate
+                    <p className="roms-auth-subheading">
+                      AHRI • Malaria &amp; NTDs Directorate
                     </p>
                   </div>
                 </div>
 
-                {/* Tab Switcher */}
-                <TabSwitcher isSignUp={isSignUp} onSwitch={(v) => { setIsSignUp(v); setError(""); }} />
+                {/* Segmented Tab Switcher */}
+                <div className="roms-tab-switcher" role="tablist" aria-label="Authentication mode">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={!isSignUp}
+                    onClick={() => {
+                      setIsSignUp(false);
+                      setError("");
+                    }}
+                    className={`roms-tab-btn${!isSignUp ? " active" : ""}`}
+                  >
+                    <LogInPortalIcon />
+                    <span>Sign In</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={isSignUp}
+                    onClick={() => {
+                      setIsSignUp(true);
+                      setError("");
+                    }}
+                    className={`roms-tab-btn${isSignUp ? " active" : ""}`}
+                  >
+                    <UserIcon />
+                    <span>Create Account</span>
+                  </button>
+                </div>
 
-                <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                <form onSubmit={handleSubmit} className="roms-auth-form">
                   {isSignUp && (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                      <label
-                        htmlFor="displayName"
-                        style={{ fontSize: "11.5px", fontWeight: 600, color: "var(--color-text-muted)" }}
-                      >
+                    <div className="roms-field-group roms-field-animate">
+                      <label htmlFor="displayName" className="roms-field-label">
                         Full Name (Staff / Researcher)
                       </label>
                       <InputField
@@ -1173,17 +1145,16 @@ export default function LoginPage() {
                         onChange={setDisplayName}
                         placeholder="e.g. Dr. Abebe Balcha"
                         required
+                        autoFocus
+                        clearable
                         icon={<UserIcon />}
                         autoComplete="name"
                       />
                     </div>
                   )}
 
-                  <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                    <label
-                      htmlFor="email"
-                      style={{ fontSize: "11.5px", fontWeight: 600, color: "var(--color-text-muted)" }}
-                    >
+                  <div className="roms-field-group">
+                    <label htmlFor="email" className="roms-field-label">
                       Email Address
                     </label>
                     <InputField
@@ -1191,20 +1162,29 @@ export default function LoginPage() {
                       type="email"
                       value={email}
                       onChange={setEmail}
-                      placeholder="user@ahri.gov.et or email"
+                      placeholder="name@ahri.gov.et or email"
                       required
+                      autoFocus={!isSignUp}
+                      clearable
                       icon={<MailIcon />}
                       autoComplete="email"
+                      rightSlot={
+                        isEmailValid ? (
+                          <span className="roms-valid-dot" title="Valid email format" aria-label="Valid email format">
+                            <CheckCircleIcon />
+                          </span>
+                        ) : undefined
+                      }
                     />
                   </div>
 
-                  <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                    <label
-                      htmlFor="password"
-                      style={{ fontSize: "11.5px", fontWeight: 600, color: "var(--color-text-muted)" }}
-                    >
-                      Password
-                    </label>
+                  <div className="roms-field-group">
+                    <div className="roms-field-label-row">
+                      <label htmlFor="password" className="roms-field-label">
+                        Password
+                      </label>
+                      {capsLockOn && <span className="roms-capslock-hint">CAPS LOCK ON</span>}
+                    </div>
                     <InputField
                       id="password"
                       type={showPassword ? "text" : "password"}
@@ -1214,122 +1194,106 @@ export default function LoginPage() {
                       required
                       icon={<LockIcon />}
                       autoComplete={isSignUp ? "new-password" : "current-password"}
+                      onKeyUp={checkCapsLock}
+                      onKeyDown={checkCapsLock}
                       rightSlot={
                         <button
                           type="button"
                           onClick={() => setShowPassword((v) => !v)}
-                          style={{
-                            background: "none",
-                            border: "none",
-                            cursor: "pointer",
-                            color: "var(--color-text-muted)",
-                            display: "flex",
-                            padding: 2,
-                          }}
+                          className="roms-eye-btn"
                           aria-label={showPassword ? "Hide password" : "Show password"}
                         >
                           <EyeIcon show={showPassword} />
                         </button>
                       }
                     />
+                    {isSignUp && password.length > 0 && (
+                      <div className="roms-strength-wrap" aria-live="polite">
+                        <div className="roms-strength-bars">
+                          {[1, 2, 3, 4].map((step) => (
+                            <span
+                              key={step}
+                              className="roms-strength-bar"
+                              style={{
+                                background:
+                                  step <= passwordStrength.score
+                                    ? passwordStrength.color
+                                    : undefined,
+                              }}
+                            />
+                          ))}
+                        </div>
+                        <span className="roms-strength-label" style={{ color: passwordStrength.color }}>
+                          {passwordStrength.label}
+                        </span>
+                      </div>
+                    )}
                   </div>
-
-                  {/* Balanced vertical spacer in Sign In mode to preserve identical card height */}
-                  {!isSignUp && <div style={{ height: 68 }} aria-hidden="true" />}
 
                   {error && <ErrorBanner message={error} />}
 
-                  <div style={{ marginTop: 4 }}>
-                    <PrimaryButton type="submit" disabled={loading}>
-                      {loading ? (
-                        <>
-                          <svg
-                            width="14"
-                            height="14"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="#fff"
-                            strokeWidth="2.5"
-                            strokeLinecap="round"
-                          >
-                            <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83">
-                              <animateTransform
-                                attributeName="transform"
-                                type="rotate"
-                                from="0 12 12"
-                                to="360 12 12"
-                                dur="0.8s"
-                                repeatCount="indefinite"
-                              />
-                            </path>
-                          </svg>
-                          {isSignUp ? "Registering…" : "Signing in…"}
-                        </>
-                      ) : isSignUp ? (
-                        "Create Account"
-                      ) : (
-                        "Sign In"
-                      )}
-                    </PrimaryButton>
-                  </div>
+                  <button type="submit" disabled={loading} className="roms-primary-btn" style={{ marginTop: 2 }}>
+                    {loading ? (
+                      <>
+                        <svg
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="#fff"
+                          strokeWidth="2.5"
+                          strokeLinecap="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83">
+                            <animateTransform
+                              attributeName="transform"
+                              type="rotate"
+                              from="0 12 12"
+                              to="360 12 12"
+                              dur="0.8s"
+                              repeatCount="indefinite"
+                            />
+                          </path>
+                        </svg>
+                        <span>{isSignUp ? "Registering…" : "Signing in…"}</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>{isSignUp ? "Create Account" : "Sign In"}</span>
+                        <ArrowRightIcon />
+                      </>
+                    )}
+                  </button>
                 </form>
 
                 {/* Divider */}
-                <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "1px 0" }}>
-                  <div style={{ flex: 1, height: 1, background: "var(--color-border)" }} />
-                  <span
-                    style={{
-                      fontSize: "10.5px",
-                      color: "var(--color-text-muted)",
-                      fontWeight: 700,
-                      letterSpacing: "0.06em",
-                      textTransform: "uppercase",
-                    }}
-                  >
-                    or continue with
+                <div className="roms-divider">
+                  <span className="roms-divider-line" />
+                  <span className="roms-divider-text">or continue with</span>
+                  <span className="roms-divider-line" />
+                </div>
+
+                {/* Google Sign In Container (Kept with exact id="google-signin-btn") */}
+                <div className="roms-google-frame">
+                  <div className="roms-google-wrap">
+                    <div id="google-signin-btn" />
+                  </div>
+                </div>
+
+                {/* Security Compliance Footer */}
+                <div className="roms-clearance-row">
+                  <span className="roms-clearance-note">
+                    <ShieldCheckIcon />
+                    <span>AHRI RBAC Clearance Required</span>
                   </span>
-                  <div style={{ flex: 1, height: 1, background: "var(--color-border)" }} />
-                </div>
-
-                {/* Google Sign In Container (Kept exactly with id="google-signin-btn") */}
-                <div style={{ display: "flex", justifyContent: "center", minHeight: 40 }}>
-                  <div id="google-signin-btn" />
-                </div>
-
-                {/* Security Compliance badge */}
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: 5,
-                    fontSize: "11px",
-                    color: "var(--color-text-faint, var(--color-text-muted))",
-                    textAlign: "center",
-                  }}
-                >
-                  <ShieldCheckIcon />
-                  <span>AHRI RBAC Clearance Required</span>
+                  <span className="roms-tls-badge">TLS • SSO Ready</span>
                 </div>
               </div>
             )}
           </div>
-
-          {/* Quick Footer Badge pinned at bottom */}
-          <div
-            style={{
-              position: "absolute",
-              bottom: 14,
-              fontSize: "10.5px",
-              color: "var(--color-text-muted)",
-              textAlign: "center",
-              width: "100%",
-            }}
-          >
-            ROMS v2.4 • AHRI Malaria & Neglected Tropical Diseases
-          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
