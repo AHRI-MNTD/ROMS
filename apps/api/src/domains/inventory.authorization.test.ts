@@ -24,14 +24,20 @@ describe("Inventory Approver Authorization (Strict ID & Exact Matching)", () => 
     };
     expect(isUserAuthorizedForApprovers(user1, approverString, "HAMMS")).toBe(true);
 
+    // Approval authority via the "Inventory Manager" right (custom right, not a role)
     const user2 = {
       id: "usr_pi_2",
       displayName: "Dr. Sagni Chali",
       email: "sagni@ahri.gov.et",
       roles: [],
-      permissions: ["inventory:approve"],
+      permissions: ["inventory:Inventory Manager"],
     };
     expect(isUserAuthorizedForApprovers(user2, approverString, "HAMMS")).toBe(true);
+
+    // Raw backend permission strings stored on a user are NOT granted rights
+    // (consistent with requirePermission, which never honoured them).
+    const rawPermUser = { ...user2, permissions: ["inventory:approve"] };
+    expect(isUserAuthorizedForApprovers(rawPermUser, approverString, "HAMMS")).toBe(false);
 
     const unauthorizedUser = {
       id: "usr_other_99",

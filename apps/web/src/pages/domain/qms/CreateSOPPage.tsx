@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { sanitizeHtml } from "../../../utils/sanitizeHtml";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { fetchSOPs, fetchAllUsers, createSOP, updateSOP } from "../../../api/domains";
 import { useAuth } from "../../../auth/useAuth";
@@ -418,7 +419,7 @@ const RichTextEditor: React.FC<RichTextEditorProps> = ({
   useEffect(() => {
     if (editorRef.current && editorRef.current.innerHTML !== value) {
       if (document.activeElement !== editorRef.current || !value) {
-        editorRef.current.innerHTML = value || "";
+        editorRef.current.innerHTML = sanitizeHtml(value || "");
       }
     }
   }, [value]);

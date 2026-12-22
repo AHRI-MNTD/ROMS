@@ -339,6 +339,11 @@ export default function CurrentInventoryPage() {
   const isSuperAdmin =
     (user?.roles?.some((r) => ["ADMIN", "RESEARCH_ADMIN"].includes(r)) ?? false) ||
     (user?.permissions?.includes("admin:all") ?? false);
+  // Inventory Managers / Master Data holders may correct item details, but not quantities
+  const canEditDetails =
+    isSuperAdmin ||
+    (!(user?.permissions ?? []).some((p) => p.toLowerCase() === "inventory:view-only") &&
+      ((user?.permissions ?? []).includes("inventory:Inventory Manager") || (user?.permissions ?? []).includes("inventory:Master Data")));
 
   const [searchTerm, setSearchTerm] = React.useState("");
   const [categoryFilter, setCategoryFilter] = React.useState<string>("all");
@@ -396,10 +401,11 @@ export default function CurrentInventoryPage() {
     minThreshold: 5,
     lotNumber: "",
     expiryDate: "",
+    reason: "",
   });
 
   const handleStartEdit = (item: any) => {
-    if (!isSuperAdmin) return;
+    if (!canEditDetails) return;
     setFeedback(null);
     setEditingItem(item);
     setEditForm({
@@ -411,18 +417,24 @@ export default function CurrentInventoryPage() {
       minThreshold: Number(item.minThreshold ?? 5),
       lotNumber: item.lotNumber ?? "",
       expiryDate: item.expiryDate ? new Date(item.expiryDate).toISOString().slice(0, 10) : "",
+      reason: "",
     });
   };
 
   const handleSaveEdit = async () => {
-    if (!isSuperAdmin || !editingItem) return;
+    if (!canEditDetails || !editingItem) return;
+    const quantityChanged = Number(editForm.quantity) !== Number(editingItem.quantity ?? 0);
+    if (quantityChanged && editForm.reason.trim().length < 5) {
+      setFeedback({ type: "error", message: "Please enter a reason (at least 5 characters) for the stock quantity correction." });
+      return;
+    }
     try {
       await apiClient.patch(`/domains/inventory/${editingItem.id}`, {
         sku: editForm.sku.trim() || undefined,
         name: editForm.name.trim() || undefined,
         category: editForm.category.trim() || undefined,
         unit: editForm.unit.trim() || undefined,
-        quantity: editForm.quantity,
+        ...(quantityChanged ? { quantity: editForm.quantity, reason: editForm.reason.trim(), remark: editForm.reason.trim() } : {}),
         minThreshold: editForm.minThreshold,
         lotNumber: editForm.lotNumber.trim() || null,
         expiryDate: editForm.expiryDate || null,
@@ -793,16 +805,16 @@ export default function CurrentInventoryPage() {
         >
           <table style={{ width: "100%", minWidth: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
             <colgroup>
-              <col style={{ width: isSuperAdmin ? "12%" : "14%" }} />
-              <col style={{ width: isSuperAdmin ? "23%" : "29%" }} />
-              <col style={{ width: isSuperAdmin ? "11%" : "11%" }} />
-              <col style={{ width: isSuperAdmin ? "6%" : "6%" }} />
+              <col style={{ width: canEditDetails ? "12%" : "14%" }} />
+              <col style={{ width: canEditDetails ? "23%" : "29%" }} />
+              <col style={{ width: canEditDetails ? "11%" : "11%" }} />
+              <col style={{ width: canEditDetails ? "6%" : "6%" }} />
               <col style={{ width: "6%" }} />
               <col style={{ width: "6%" }} />
               <col style={{ width: "6%" }} />
               <col style={{ width: "7%" }} />
-              <col style={{ width: isSuperAdmin ? "11%" : "11%" }} />
-              {isSuperAdmin && <col style={{ width: "8%" }} />}
+              <col style={{ width: canEditDetails ? "11%" : "11%" }} />
+              {canEditDetails && <col style={{ width: "8%" }} />}
             </colgroup>
             <thead>
               <tr style={{ position: "sticky", top: 0, zIndex: 3, background: "var(--color-surface-2)" }}>
@@ -833,7 +845,7 @@ export default function CurrentInventoryPage() {
                       <th style={thStyle} title="Balance">Bal</th>
                       <th style={thStyle} title="% Balance">% Bal</th>
                       <th style={thStyle} title="Status">Status</th>
-                      {isSuperAdmin && <th style={{ ...thStyle, textAlign: "center" }} title="Actions">Actions</th>}
+                      {canEditDetails && <th style={{ ...thStyle, textAlign: "center" }} title="Actions">Actions</th>}
                     </>
                   );
                 })()}
@@ -913,7 +925,7 @@ export default function CurrentInventoryPage() {
                               {statusInfo.label}
                             </span>
                           </td>
-                          {isSuperAdmin && (
+                          {canEditDetails && (
                             <td style={{ padding: "4px 8px", textAlign: "center" }}>
                               <div style={{ display: "flex", gap: "10px", justifyContent: "center" }}>
                                 <button
@@ -933,6 +945,7 @@ export default function CurrentInventoryPage() {
                                 >
                                   ✏️
                                 </button>
+                                {isSuperAdmin && (
                                 <button
                                   type="button"
                                   onClick={() => handleDeleteItem(row)}
@@ -950,6 +963,7 @@ export default function CurrentInventoryPage() {
                                 >
                                   🗑️
                                 </button>
+                                )}
                               </div>
                             </td>
                           )}
@@ -957,7 +971,7 @@ export default function CurrentInventoryPage() {
 
                         {isExpanded && (
                           <tr key={`expanded-${rowId}`}>
-                            <td colSpan={isSuperAdmin ? 10 : 9} style={{ padding: "8px 12px", background: "rgba(1, 105, 111, 0.02)", borderBottom: "1px solid var(--color-divider)" }}>
+                            <td colSpan={canEditDetails ? 10 : 9} style={{ padding: "8px 12px", background: "rgba(1, 105, 111, 0.02)", borderBottom: "1px solid var(--color-divider)" }}>
                               <ItemMovementDetailsPanel item={row} />
                             </td>
                           </tr>
@@ -976,7 +990,7 @@ export default function CurrentInventoryPage() {
         </div>
       )}
 
-      {isSuperAdmin && editingItem && (
+      {canEditDetails && editingItem && (
         <div style={{
           position: "fixed",
           top: 0,
@@ -1026,11 +1040,26 @@ export default function CurrentInventoryPage() {
                 <input
                   type="number"
                   min={0}
+                  disabled={!isSuperAdmin}
+                  title={isSuperAdmin ? undefined : "Quantity changes go through Check-In / Check-Out. Direct corrections are admin-only."}
                   value={editForm.quantity}
                   onChange={(e) => setEditForm((prev) => ({ ...prev, quantity: Math.max(0, Math.floor(Number(e.target.value) || 0)) }))}
                   style={inputStyle}
                 />
               </label>
+
+              {editingItem && Number(editForm.quantity) !== Number(editingItem.quantity ?? 0) && (
+                <label style={{ fontSize: "var(--fs-xs)", color: "var(--color-text-muted)", display: "flex", flexDirection: "column", gap: 4, gridColumn: "span 2" }}>
+                  Reason for quantity correction (required, recorded in the audit trail)
+                  <input
+                    type="text"
+                    value={editForm.reason}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, reason: e.target.value }))}
+                    placeholder="e.g. Physical count on 2026-12-20 found 4 boxes"
+                    style={inputStyle}
+                  />
+                </label>
+              )}
 
               <label style={{ fontSize: "var(--fs-xs)", color: "var(--color-text-muted)", display: "flex", flexDirection: "column", gap: 4, gridColumn: "span 2" }}>
                 Name / Description

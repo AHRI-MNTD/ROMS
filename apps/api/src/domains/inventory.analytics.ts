@@ -88,9 +88,17 @@ export function cleanApproverDisplay(raw?: string | null): string {
   return cleaned || "Unassigned";
 }
 
+/**
+ * A request is disbursed when its most recent disbursement tag is a
+ * "[DISBURSED ...]" / "[ISSUED ...]" tag (not a later "[DISBURSEMENT_REVERSED ...]").
+ */
 export function isDisbursedRemark(remark?: string | null): boolean {
   if (!remark) return false;
-  return /\[(?:DISBURSED|ISSUED)\b/i.test(remark) && !/\[DISBURSEMENT_REVERSED\b/i.test(remark);
+  const re = /\[(DISBURSED|ISSUED|DISBURSEMENT_REVERSED)\b/gi;
+  let last: string | null = null;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(remark)) !== null) last = m[1].toUpperCase();
+  return last === "DISBURSED" || last === "ISSUED";
 }
 
 export function parseDaysOption(daysParam?: string | number): { days: number | "all"; trendMonths: number } {

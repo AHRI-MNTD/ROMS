@@ -1,7 +1,8 @@
 import prisma from "@roms/db";
 import { GraphQLError } from "graphql";
-import { CreateSampleSchema, hasPermission, UpdateSampleSchema } from "@roms/shared";
-import type { DomainAction, Role } from "@roms/shared";
+import { CreateSampleSchema, UpdateSampleSchema } from "@roms/shared";
+import type { DomainAction } from "@roms/shared";
+import { userCan } from "../auth/effectivePermissions";
 
 type GraphQLContext = {
   user?: Express.Request["user"];
@@ -15,11 +16,8 @@ export function requireGraphQLPermission(context: GraphQLContext, action: Domain
     });
   }
 
-  const roleAllowed = user.roles.some((role) => hasPermission(role as Role, action));
-  const customPermissionAllowed =
-    user.permissions.includes(action) || user.permissions.includes("admin:all");
-
-  if (!roleAllowed && !customPermissionAllowed) {
+  // Same rules as REST requirePermission: role matrix + expanded custom rights, view-only respected
+  if (!userCan(user, action)) {
     throw new GraphQLError("Insufficient permissions", {
       extensions: { code: "FORBIDDEN" },
     });

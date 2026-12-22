@@ -1,6 +1,6 @@
 import { Router } from "express";
 import prisma from "@roms/db";
-import { requireAuth, requirePermission } from "../auth/auth.middleware";
+import { requireAuth, requirePermission, invalidateIdentityCache } from "../auth/auth.middleware";
 import { auditMutation } from "../audit/audit.middleware";
 import { CreateStaffProfileSchema, ReviewStaffProfileSchema, hasPermission } from "@roms/shared";
 import { logger } from "../utils/logger";
@@ -102,6 +102,7 @@ router.patch("/staff/:id", requireAuth, requirePermission("hr:write"), auditMuta
         ...(email ? { email: String(email) } : {}),
       },
     });
+    invalidateIdentityCache(p.userId);
   }
 
   const updated = await prisma.staffProfile.findUnique({

@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from "react";
+import { sanitizeHtml } from "../../../utils/sanitizeHtml";
 import { useNavigate } from "react-router-dom";
 
 
@@ -138,9 +139,9 @@ export default function QMSViewerView({
   const formatRichTextLocal = (text: string) => {
     if (!text) return "N/A";
     if (!/<[a-z][\s\S]*>/i.test(text)) {
-      return text.replace(/\n/g, "<br/>");
+      return sanitizeHtml(text.replace(/\n/g, "<br/>"));
     }
-    return text;
+    return sanitizeHtml(text);
   };
 
 

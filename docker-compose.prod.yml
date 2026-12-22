@@ -63,8 +63,11 @@ services:
       NODE_ENV: production
       PORT: 4000
       API_PORT: 4000
+      # Worker processes (uses more than one CPU core). Each worker holds up to
+      # connection_limit DB connections: 4 x 15 = 60, below Postgres max_connections=100.
+      API_WORKERS: ${API_WORKERS:-4}
       CORS_ORIGINS: "${CORS_ORIGINS:?Error: CORS_ORIGINS must be explicitly provided in production}"
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-roms}?schema=public
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-roms}?schema=public&connection_limit=${DB_POOL_PER_WORKER:-15}&pool_timeout=20
       REDIS_URL: redis://redis:6379
       MINIO_ENDPOINT: minio
       MINIO_PORT: 9000
@@ -82,6 +85,12 @@ services:
       GOOGLE_SERVICE_ACCOUNT_KEY_FILE: /app/google-service-account.json
     volumes:
       - ./google-service-account.json:/app/google-service-account.json:ro
+    healthcheck:
+      test: [ "CMD-SHELL", "wget -qO- http://127.0.0.1:4000/healthz >/dev/null 2>&1 || exit 1" ]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 60s
 
   web:
     build:

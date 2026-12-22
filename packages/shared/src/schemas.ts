@@ -173,9 +173,9 @@ export const BulkCheckoutItemSchema = z.object({
   quantity: z.number().int().positive(),
   unit: z.string().max(64).optional().nullable(),
   projectFor: z.string().optional().nullable(),
-  requestedBy: z.string().optional().nullable(),
+  requestedBy: z.string().max(255).optional().nullable(),
   lotNumber: z.string().max(64).optional().nullable(),
-  remark: z.string().optional().nullable(),
+  remark: z.string().max(1000).optional().nullable(),
 });
 
 export const BulkCheckoutSchema = z.object({
@@ -200,11 +200,11 @@ export const BulkCheckInItemSchema = z.object({
   lotNumber: z.string().max(64).optional().nullable(),
   dateReceived: z.coerce.date().optional().nullable(),
   expiryDate: z.coerce.date().optional().nullable(),
-  remark: z.string().optional().nullable(),
-  note: z.string().optional().nullable(),
-  unitPrice: z.number().optional().nullable(),
-  currency: z.string().optional().nullable(),
-  totalPrice: z.number().optional().nullable(),
+  remark: z.string().max(1000).optional().nullable(),
+  note: z.string().max(1000).optional().nullable(),
+  unitPrice: z.number().nonnegative().optional().nullable(),
+  currency: z.string().max(16).optional().nullable(),
+  totalPrice: z.number().nonnegative().optional().nullable(),
   settleLoanId: z.string().optional().nullable(),
   settleLoanQuantity: z.number().int().positive().optional().nullable(),
 });

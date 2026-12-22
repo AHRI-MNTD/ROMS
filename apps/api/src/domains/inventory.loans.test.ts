@@ -135,44 +135,42 @@ describe("Inter-Project Item Loans - RBAC & Business Rules", () => {
     expect(validReturn.success).toBe(true);
   });
 
-  it("correctly identifies authorized project approvers and administrators", () => {
-    const adminUser = { displayName: "Super Admin", email: "admin@roms.dev", roles: [Role.ADMIN] };
-    expect(isUserApproverForProject(adminUser, "HAMMS Vector")).toBe(true);
-    expect(isUserApproverForProject(adminUser, "HAMMS Parasite")).toBe(true);
-    expect(isUserApproverForProject(adminUser, "ANOSTEP")).toBe(true);
+  it("authorizes loan approvers by user ID, never by fuzzy display-name matching", () => {
+    const adminUser = { id: "adm", displayName: "Super Admin", email: "admin@roms.dev", roles: [Role.ADMIN] };
+    expect(isUserApproverForProject(adminUser, "HAMMS Vector", "[APPROVER_IDS:someone] Someone")).toBe(true);
 
-    const alemayehu = { displayName: "Alemayehu Godana", email: "alexbiology@gmail.com", roles: [Role.PRINCIPAL_INVESTIGATOR] };
-    const migbaru = { displayName: "Migbaru Kefallew", email: "migbaru@gmail.com", roles: [Role.PRINCIPAL_INVESTIGATOR] };
-    const assalif = { displayName: "Assalif Demissew", email: "ashifera@gmail.com", roles: [Role.PRINCIPAL_INVESTIGATOR] };
-    const unrelatedUser = { displayName: "John Doe", email: "johndoe@example.com", roles: [Role.LAB_SCIENTIST] };
+    const inventoryManager = { id: "mgr", displayName: "Store Manager", email: "mgr@roms.dev", roles: [], permissions: ["inventory:Inventory Manager"] };
+    expect(isUserApproverForProject(inventoryManager, "TMDA", "[APPROVER_IDS:someone] Someone")).toBe(true);
 
-    // HAMMS Vector: Approver should be only Assalif
+    const assalif = { id: "u_assalif", displayName: "Assalif Demissew", email: "ashifera@gmail.com", roles: [Role.PRINCIPAL_INVESTIGATOR] };
+    const alemayehu = { id: "u_alem", displayName: "Alemayehu Godana", email: "alexbiology@gmail.com", roles: [Role.PRINCIPAL_INVESTIGATOR] };
+    const impostor = { id: "u_fake", displayName: "Assalif Demissew Fake", email: "assalif.fake@example.com", roles: [Role.PRINCIPAL_INVESTIGATOR] };
+    const unrelatedUser = { id: "u_john", displayName: "John Doe", email: "johndoe@example.com", roles: [Role.LAB_SCIENTIST] };
+
+    const vectorLoan = "[APPROVER_IDS:u_assalif] Assalif Demissew";
+    expect(isUserApproverForProject(assalif, "HAMMS Vector", vectorLoan)).toBe(true);
+    expect(isUserApproverForProject(alemayehu, "HAMMS Vector", vectorLoan)).toBe(false);
+    expect(isUserApproverForProject(impostor, "HAMMS Vector", vectorLoan)).toBe(false);
+    expect(isUserApproverForProject(unrelatedUser, "HAMMS Vector", vectorLoan)).toBe(false);
+
+    // Legacy loans (no IDs): exact display name only, no substring matches
+    expect(isUserApproverForProject(assalif, "HAMMS Vector", "Assalif Demissew")).toBe(true);
+    expect(isUserApproverForProject(impostor, "HAMMS Vector", "Assalif Demissew")).toBe(false);
+    // No assigned approver at all: only admins / inventory managers
+    expect(isUserApproverForProject(assalif, "HAMMS Vector", null)).toBe(false);
+  });
+
+  it("maps lending projects to the organisational approver policy without substring false positives", () => {
     expect(getApproverForProjectFallback("HAMMS Vector")).toBe("Assalif Demissew");
-    expect(isUserApproverForProject(assalif, "HAMMS Vector")).toBe(true);
-    expect(isUserApproverForProject(alemayehu, "HAMMS Vector")).toBe(false);
-    expect(isUserApproverForProject(migbaru, "HAMMS Vector")).toBe(false);
-    expect(isUserApproverForProject(unrelatedUser, "HAMMS Vector")).toBe(false);
-
-    // HAMMS Parasite: Approver should be Alemayehu Godana
+    expect(getApproverForProjectFallback("HAMMS(vector)")).toBe("Assalif Demissew");
     expect(getApproverForProjectFallback("HAMMS Parasite")).toBe("Alemayehu Godana");
-    expect(isUserApproverForProject(alemayehu, "HAMMS Parasite")).toBe(true);
-    expect(isUserApproverForProject(assalif, "HAMMS Parasite")).toBe(false);
-    expect(isUserApproverForProject(unrelatedUser, "HAMMS Parasite")).toBe(false);
-
-    // HAMMS Common: Approver should be either Alemayehu Godana or Assalif Demissew
     expect(getApproverForProjectFallback("HAMMS (Common)")).toContain("Alemayehu Godana");
     expect(getApproverForProjectFallback("HAMMS (Common)")).toContain("Assalif Demissew");
-    expect(isUserApproverForProject(alemayehu, "HAMMS (Common)")).toBe(true);
-    expect(isUserApproverForProject(assalif, "HAMMS (Common)")).toBe(true);
-
-    // Project TMDA: Approver should be Migbaru
     expect(getApproverForProjectFallback("TMDA")).toContain("Migbaru");
-    expect(isUserApproverForProject(migbaru, "TMDA")).toBe(true);
-
-    // Other projects
-    expect(isUserApproverForProject(alemayehu, "TES")).toBe(true);
+    expect(getApproverForProjectFallback("TES")).toContain("Wakweya Chali");
     expect(getApproverForProjectFallback("ANOSTEP")).toContain("Assalif Demissew");
-    expect(getApproverForProjectFallback("PVSTATEM")).toContain("Tilahun Ketema");
+    expect(getApproverForProjectFallback("PvSTATEM")).toContain("Tilahun Ketema");
+    // "TESTS" / "PROTEST" must not be treated as the TES project
+    expect(getApproverForProjectFallback("PROTEST STUDY")).toBe("Assalif Demissew");
   });
 });
-

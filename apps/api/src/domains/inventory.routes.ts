@@ -3,6 +3,7 @@ import { Router, Request, Response } from "express";
 import prisma, { Prisma } from "@roms/db";
 import { randomUUID } from "node:crypto";
 import { requireAuth, requirePermission, requireRole } from "../auth/auth.middleware";
+import { userCan, isInventoryManager, isInventoryViewOnly } from "../auth/effectivePermissions";
 import { auditMutation } from "../audit/audit.middleware";
 import { 
   CreateStockItemSchema, 
@@ -22,7 +23,8 @@ import { getInventoryDecisionDelta, getSettledRequestQuantity } from "./inventor
 import { sendApprovedRequestsNotificationEmail } from "../auth/email";
 import { env } from "../env";
 import { createAuditEntry, createAuditEntryTx } from "../audit/audit.service";
-import { computeInventoryAnalytics } from "./inventory.analytics";
+import { computeInventoryAnalytics, isDisbursedRemark } from "./inventory.analytics";
+import { broadcast, onBroadcast } from "../utils/clusterBus";
 
 type InventoryMasterDataRecord = {
   category: string;
@@ -83,7 +85,11 @@ export type ResolvedApprover = {
  * 2. Checks StaffProfile table for users assigned to the project with approval authority.
  * 3. Falls back strictly to active administrators queried from the database User table.
  */
-export async function resolveApproversForProject(project?: string | null): Promise<ResolvedApprover[]> {
+export async function resolveApproversForProject(
+  project?: string | null,
+  options: { adminFallback?: boolean } = {}
+): Promise<ResolvedApprover[]> {
+  const adminFallback = options.adminFallback ?? true;
   const normalizedProject = (project || "").trim();
   const approversMap = new Map<string, ResolvedApprover>();
 
@@ -109,10 +115,11 @@ export async function resolveApproversForProject(project?: string | null): Promi
               { displayName: { equals: piIdentifier, mode: "insensitive" } },
             ],
           },
-          select: { id: true, displayName: true, email: true },
+          select: { id: true, displayName: true, email: true, permissions: true },
         });
 
-        if (piUser) {
+        // View-only accounts can never act on approvals, whatever their role or assignment
+        if (piUser && !isInventoryViewOnly(piUser)) {
           approversMap.set(piUser.id, {
             id: piUser.id,
             displayName: piUser.displayName || piUser.email,
@@ -139,12 +146,12 @@ export async function resolveApproversForProject(project?: string | null): Promi
           },
         },
         select: {
-          user: { select: { id: true, displayName: true, email: true } },
+          user: { select: { id: true, displayName: true, email: true, permissions: true } },
         },
       });
 
       for (const sm of staffMatches) {
-        if (sm.user?.id) {
+        if (sm.user?.id && !isInventoryViewOnly(sm.user)) {
           approversMap.set(sm.user.id, {
             id: sm.user.id,
             displayName: sm.user.displayName || sm.user.email,
@@ -158,7 +165,7 @@ export async function resolveApproversForProject(project?: string | null): Promi
   }
 
   // 3. Fallback strictly to active administrators and research admins from the User database table
-  if (approversMap.size === 0) {
+  if (approversMap.size === 0 && adminFallback) {
     try {
       const systemAdmins = await prisma.user.findMany({
         where: {
@@ -166,11 +173,13 @@ export async function resolveApproversForProject(project?: string | null): Promi
             hasSome: [Role.RESEARCH_ADMIN, Role.ADMIN],
           },
         },
-        select: { id: true, displayName: true, email: true },
-        take: 5,
+        select: { id: true, displayName: true, email: true, permissions: true },
+        orderBy: { createdAt: "asc" },
+        take: 50,
       });
 
-      for (const admin of systemAdmins) {
+      // View-only check is case-insensitive (shared helper), so filter in code rather than SQL
+      for (const admin of systemAdmins.filter((u) => !isInventoryViewOnly(u)).slice(0, 5)) {
         approversMap.set(admin.id, {
           id: admin.id,
           displayName: admin.displayName || admin.email,
@@ -199,19 +208,13 @@ export function isUserAuthorizedForApprovers(
 ): boolean {
   if (!user) return false;
 
-  const roles = user.roles || [];
-  const perms = user.permissions || [];
-
-  // 1. Administrative or inventory management authority
-  if (roles.includes(Role.ADMIN) || roles.includes(Role.RESEARCH_ADMIN)) {
-    return true;
-  }
-  if (perms.includes("admin:all") || perms.includes("inventory:manage")) {
+  // 1. Administrators and inventory managers (by role or by the "Inventory Manager" right)
+  if (isInventoryManager(user)) {
     return true;
   }
 
-  // Approver must have approval role or explicit approval permission
-  if (!roles.includes(Role.PRINCIPAL_INVESTIGATOR) && !perms.includes("inventory:approve")) {
+  // Approver must hold the approval permission (PI role or an approval right)
+  if (!userCan(user, "inventory:approve")) {
     return false;
   }
 
@@ -254,6 +257,35 @@ type InventoryMovementPrisma = typeof prisma & {
 };
 
 const router: ReturnType<typeof Router> = Router();
+
+// ─── Short-lived cache for expensive read models (analytics) ────────────────
+// Every open dashboard polls analytics every 30 s. Computing it once per
+// parameter set per CACHE_TTL_MS (and sharing in-flight computations) keeps the
+// cost flat no matter how many people have the dashboard open. Any successful
+// inventory write clears the cache so figures are never stale after a change.
+const CACHE_TTL_MS = 20_000;
+const readModelCache = new Map<string, { at: number; value: Promise<unknown> }>();
+function cachedReadModel<T>(key: string, compute: () => Promise<T>): Promise<T> {
+  const hit = readModelCache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value as Promise<T>;
+  const value = compute();
+  readModelCache.set(key, { at: Date.now(), value });
+  value.catch(() => readModelCache.delete(key));
+  if (readModelCache.size > 200) {
+    const oldest = readModelCache.keys().next().value;
+    if (oldest) readModelCache.delete(oldest);
+  }
+  return value;
+}
+onBroadcast("inventory:changed", () => readModelCache.clear());
+router.use((req, res, next) => {
+  if (req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS") {
+    res.on("finish", () => {
+      if (res.statusCode < 400) broadcast("inventory:changed");
+    });
+  }
+  next();
+});
 const inventoryPrisma = prisma as InventoryMasterDataPrisma;
 const movementPrisma = prisma as InventoryMovementPrisma;
 
@@ -262,11 +294,218 @@ function toStringOrUndefined(value: unknown): string | undefined {
 }
 
 function toDateOrUndefined(value: unknown): Date | undefined {
+  // Zod's z.coerce.date() hands us Date objects; raw bodies give strings.
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? undefined : value;
+  }
   if (typeof value !== "string" || value.trim().length === 0) {
     return undefined;
   }
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+}
+
+/** Bounded page/pageSize parsing: never negative, never unbounded. */
+function parsePaging(pageRaw: unknown, sizeRaw: unknown, defaultSize: number, maxSize = 500) {
+  const page = Math.max(1, Math.floor(Number(pageRaw)) || 1);
+  const size = Math.min(maxSize, Math.max(1, Math.floor(Number(sizeRaw)) || defaultSize));
+  return { page, size };
+}
+
+const MOVEMENT_STATUSES = ["APPROVED", "PENDING", "REJECTED", "PARTIAL"] as const;
+
+/** Retry interactive transactions that lose a concurrency race (serialization failure / deadlock). */
+async function withTxRetry<T>(fn: () => Promise<T>, attempts = 4): Promise<T> {
+  let lastErr: unknown;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      return await fn();
+    } catch (err: any) {
+      lastErr = err;
+      const msg = String(err?.message ?? "");
+      const retryable = err?.code === "P2034" || /40001|40P01|could not serialize|deadlock detected|write conflict/i.test(msg);
+      if (!retryable || i === attempts - 1) throw err;
+      await new Promise((r) => setTimeout(r, 20 + Math.random() * 80 * (i + 1)));
+    }
+  }
+  throw lastErr;
+}
+
+/** Escape text for safe inclusion in HTML emails. */
+export function escapeHtml(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/** A project is valid if it exists in inventory master data or as a Study (case-insensitive). */
+async function projectExists(db: any, project: string): Promise<boolean> {
+  const name = project.trim();
+  if (!name) return false;
+  if (name.toUpperCase() === "MNTD") return true;
+  const [master, study] = await Promise.all([
+    db.inventoryMasterData.findFirst({ where: { project: { equals: name, mode: "insensitive" } }, select: { id: true } }),
+    db.study.findFirst({
+      where: { OR: [{ code: { equals: name, mode: "insensitive" } }, { title: { equals: name, mode: "insensitive" } }] },
+      select: { id: true },
+    }),
+  ]);
+  return Boolean(master || study);
+}
+
+export class StockAllocationError extends Error {
+  constructor(public code: string, message: string) {
+    super(`${code}:${message}`);
+  }
+}
+
+export type LotAllocation = { lotNumber: string | null; expiryDate: Date | null; quantity: number };
+
+/**
+ * Decide which lot(s) a check-out of `quantity` units draws from, so that every
+ * movement carries the lot it really came from and per-lot balances stay correct.
+ *
+ * - An explicitly requested lot must exist, be unexpired and hold enough balance.
+ * - Otherwise FEFO: the earliest-expiring unexpired lot that covers the whole quantity.
+ * - Otherwise untagged stock (received without a lot number), if it covers the quantity.
+ * - Otherwise, when `allowSplit` is true, the quantity is split across unexpired lots in
+ *   FEFO order and then untagged stock, one allocation per source. When `allowSplit` is
+ *   false (a single request row), a LOT_SPLIT_REQUIRED error states the most that can be
+ *   issued from one source.
+ * - Expired lots are never used.
+ *
+ * Untagged stock = item quantity − sum of positive lot balances.
+ * Lot balances are computed with one grouped query (no N+1).
+ */
+export async function allocateLots(
+  tx: any,
+  stockItem: { id: string; name: string; quantity: number; lotNumber?: string | null; expiryDate?: Date | null },
+  quantity: number,
+  requestedLot?: string | null,
+  options: { allowSplit?: boolean } = {}
+): Promise<LotAllocation[]> {
+  const now = new Date();
+  const [ins, outs] = await Promise.all([
+    tx.inventoryMovement.groupBy({
+      by: ["lotNumber"],
+      where: { stockItemId: stockItem.id, movementType: "CHECK_IN", status: "APPROVED", lotNumber: { not: null } },
+      _sum: { quantity: true },
+      _min: { expiryDate: true },
+    }),
+    tx.inventoryMovement.groupBy({
+      by: ["lotNumber"],
+      where: { stockItemId: stockItem.id, movementType: "CHECK_OUT", status: { in: ["APPROVED", "PARTIAL"] }, lotNumber: { not: null } },
+      _sum: { quantity: true },
+    }),
+  ]);
+  const outByLot = new Map<string, number>(outs.map((o: any) => [o.lotNumber, Number(o._sum.quantity || 0)]));
+  const lots: Array<{ lotNumber: string; expiryDate: Date | null; balance: number }> = ins
+    .map((l: any) => ({
+      lotNumber: l.lotNumber as string,
+      expiryDate: (l._min.expiryDate as Date | null) ?? null,
+      balance: Number(l._sum.quantity || 0) - (outByLot.get(l.lotNumber) || 0),
+    }))
+    .sort((a: any, b: any) => {
+      if (!a.expiryDate && !b.expiryDate) return 0;
+      if (!a.expiryDate) return 1;
+      if (!b.expiryDate) return -1;
+      return a.expiryDate.getTime() - b.expiryDate.getTime();
+    });
+
+  const isExpired = (d: Date | null) => Boolean(d && d < now);
+
+  if (requestedLot) {
+    const lot = lots.find((l) => l.lotNumber === requestedLot);
+    if (!lot) throw new StockAllocationError("UNKNOWN_LOT", `${stockItem.name} (Lot "${requestedLot}" has no check-in records)`);
+    if (isExpired(lot.expiryDate)) {
+      throw new StockAllocationError("EXPIRED_LOT", `${stockItem.name} (Lot "${requestedLot}" expired on ${lot.expiryDate!.toISOString().slice(0, 10)})`);
+    }
+    if (quantity > lot.balance) {
+      throw new StockAllocationError("INSUFFICIENT_LOT_BALANCE", `${stockItem.name} (Lot "${requestedLot}" available: ${lot.balance}, requested: ${quantity})`);
+    }
+    return [{ lotNumber: lot.lotNumber, expiryDate: lot.expiryDate, quantity }];
+  }
+
+  const usableLots = lots.filter((l) => l.balance > 0 && !isExpired(l.expiryDate));
+  const positive = lots.filter((l) => l.balance > 0);
+  const lotted = positive.reduce((sum, l) => sum + l.balance, 0);
+  const expiredLotted = positive.filter((l) => isExpired(l.expiryDate)).reduce((sum, l) => sum + l.balance, 0);
+  const untagged = Math.max(0, Number(stockItem.quantity) - lotted);
+
+  // Item without any lots whose (item-level) expiry has passed
+  if (positive.length === 0 && stockItem.expiryDate && isExpired(stockItem.expiryDate)) {
+    throw new StockAllocationError("EXPIRED_ITEM", `${stockItem.name} (Item stock expired on ${stockItem.expiryDate.toISOString().slice(0, 10)})`);
+  }
+
+  const single = usableLots.find((l) => l.balance >= quantity);
+  if (single) return [{ lotNumber: single.lotNumber, expiryDate: single.expiryDate, quantity }];
+  if (untagged >= quantity) return [{ lotNumber: null, expiryDate: null, quantity }];
+
+  const usableTotal = usableLots.reduce((sum, l) => sum + l.balance, 0) + untagged;
+  if (quantity > usableTotal) {
+    throw new StockAllocationError(
+      "INSUFFICIENT_UNEXPIRED_STOCK",
+      `${stockItem.name} (only ${Math.max(0, usableTotal)} unexpired units available${expiredLotted > 0 ? `; ${expiredLotted} units are in expired lots` : ""})`
+    );
+  }
+
+  if (!options.allowSplit) {
+    const maxSingle = Math.max(untagged, ...usableLots.map((l) => l.balance), 0);
+    throw new StockAllocationError(
+      "LOT_SPLIT_REQUIRED",
+      `${stockItem.name}: ${quantity} units would have to come from more than one lot. Approve up to ${maxSingle} now (partial approval), or issue the full quantity through Check-Out, which records each lot separately.`
+    );
+  }
+
+  const allocations: LotAllocation[] = [];
+  let remaining = quantity;
+  for (const lot of usableLots) {
+    if (remaining <= 0) break;
+    const take = Math.min(lot.balance, remaining);
+    allocations.push({ lotNumber: lot.lotNumber, expiryDate: lot.expiryDate, quantity: take });
+    remaining -= take;
+  }
+  if (remaining > 0) {
+    allocations.push({ lotNumber: null, expiryDate: null, quantity: remaining });
+  }
+  return allocations;
+}
+
+/** Single-source allocation (used where one movement row must hold the whole quantity). */
+export async function allocateLot(
+  tx: any,
+  stockItem: { id: string; name: string; quantity: number; lotNumber?: string | null; expiryDate?: Date | null },
+  quantity: number,
+  requestedLot?: string | null
+): Promise<{ lotNumber: string | null; expiryDate: Date | null }> {
+  const [only] = await allocateLots(tx, stockItem, quantity, requestedLot, { allowSplit: false });
+  return { lotNumber: only.lotNumber, expiryDate: only.expiryDate };
+}
+
+/** Maps allocation / stock errors to an HTTP response. Returns true if handled. */
+function sendStockError(res: Response, error: unknown): boolean {
+  const message = String((error as any)?.message ?? "");
+  const known = ["UNKNOWN_LOT", "EXPIRED_LOT", "INSUFFICIENT_LOT_BALANCE", "EXPIRED_ITEM", "INSUFFICIENT_UNEXPIRED_STOCK", "LOT_SPLIT_REQUIRED"];
+  for (const code of known) {
+    if (message.startsWith(`${code}:`)) {
+      res.status(400).json({ code, message: message.slice(code.length + 1), error: message.slice(code.length + 1) });
+      return true;
+    }
+  }
+  if (message.startsWith("INSUFFICIENT_STOCK:")) {
+    const text = `Insufficient stock for ${message.slice("INSUFFICIENT_STOCK:".length)}.`;
+    res.status(400).json({ code: "INSUFFICIENT_STOCK", message: text, error: text });
+    return true;
+  }
+  if ((error as any)?.code === "P2034") {
+    const text = "Another user updated this stock at the same moment. Please submit again.";
+    res.status(409).json({ code: "RETRY", message: text, error: text });
+    return true;
+  }
+  return false;
 }
 
 function toNumberOrUndefined(value: unknown): number | undefined {
@@ -310,9 +549,7 @@ function mapMovementToRequestRow(movement: InventoryMovementRecord) {
     }
   }
 
-  const isDisbursed = Boolean(
-    movement.remark && (movement.remark.includes("[ISSUED]") || movement.remark.includes("[DISBURSED]"))
-  );
+  const isDisbursed = isDisbursedRemark(movement.remark);
 
   return {
     rowKey: movement.id ?? `${movement.requestBatchId ?? "batch"}-${movement.stockItemId}`,
@@ -342,8 +579,7 @@ function mapMovementToRequestRow(movement: InventoryMovementRecord) {
 
 // GET / — list stock items
 router.get("/", requireAuth, requirePermission("inventory:read"), async (req: Request, res: Response) => {
-  const page = parseInt(req.query.page as string) || 1;
-  const pageSize = parseInt(req.query.pageSize as string) || 20;
+  const { page, size: pageSize } = parsePaging(req.query.page, req.query.pageSize, 20);
   const all = String(req.query.all ?? "").toLowerCase() === "true";
   const search = String(req.query.search ?? "").trim();
   const category = String(req.query.category ?? "").trim();
@@ -380,7 +616,7 @@ router.get("/", requireAuth, requirePermission("inventory:read"), async (req: Re
   } else if (stockFilter === "moderate") {
     filterClauses.push(Prisma.sql`quantity > 0 AND ${pctCalcSql} >= 50 AND ${pctCalcSql} < 75`);
   } else if (stockFilter === "out") {
-    filterClauses.push(Prisma.sql`quantity <= 0 OR ${pctCalcSql} <= 0`);
+    filterClauses.push(Prisma.sql`(quantity <= 0 OR ${pctCalcSql} <= 0)`);
   } else if (stockFilter === "healthy") {
     filterClauses.push(Prisma.sql`quantity > 0 AND ${pctCalcSql} >= 75`);
   }
@@ -432,8 +668,7 @@ router.get("/equipment", requireAuth, requirePermission("inventory:read"), async
 });
 
 router.get("/master-data", requireAuth, requirePermission("inventory:read"), async (req: Request, res: Response) => {
-  const page = parseInt(req.query.page as string) || 1;
-  const pageSize = parseInt(req.query.pageSize as string) || 20;
+  const { page, size: pageSize } = parsePaging(req.query.page, req.query.pageSize, 20, 1000);
   const search = String(req.query.search ?? "").trim().toLowerCase();
 
   const allRows = await inventoryPrisma.inventoryMasterData.findMany();
@@ -646,19 +881,19 @@ router.get("/requests", requireAuth, requirePermission("inventory:read"), async 
   const statusFilter = req.query.status as string | undefined;
   const isAll = String(req.query.all ?? "").toLowerCase() === "true";
   const hasExplicitPage = req.query.page !== undefined;
-  const page = Math.max(1, parseInt(req.query.page as string) || 1);
-  const limit = Math.max(1, parseInt(req.query.limit as string) || 20);
+  const { page, size: limit } = parsePaging(req.query.page, req.query.limit, 20, 200);
 
   const where: any = {
     movementType: "CHECK_OUT",
     requestBatchId: { not: null },
   };
   if (statusFilter && statusFilter !== "ALL") {
-    if (statusFilter.includes(",")) {
-      where.status = { in: statusFilter.split(",").map((s) => s.trim()) };
-    } else {
-      where.status = statusFilter;
+    const statuses = String(statusFilter).split(",").map((s) => s.trim().toUpperCase()).filter(Boolean);
+    if (statuses.some((st) => !(MOVEMENT_STATUSES as readonly string[]).includes(st))) {
+      res.status(400).json({ code: "VALIDATION_ERROR", message: `status must be one of ${MOVEMENT_STATUSES.join(", ")}` });
+      return;
     }
+    where.status = statuses.length > 1 ? { in: statuses } : statuses[0];
   }
 
   // 1. If `all=true` (or unpaged query without page parameter), return matching records with a safe upper limit
@@ -772,8 +1007,7 @@ router.get("/movements", requireAuth, requirePermission("inventory:read"), async
   const type = req.query.type as string;
   const stockItemId = String(req.query.stockItemId ?? "").trim();
   const project = String(req.query.project ?? "").trim();
-  const page = parseInt(req.query.page as string) || 1;
-  const limit = parseInt(req.query.limit as string) || 50;
+  const { page, size: limit } = parsePaging(req.query.page, req.query.limit, 50, 1000);
   const all = String(req.query.all ?? "").toLowerCase() === "true";
 
   const where: any = {};
@@ -791,7 +1025,7 @@ router.get("/movements", requireAuth, requirePermission("inventory:read"), async
     prisma.inventoryMovement.findMany({
       where,
       skip: all ? undefined : (page - 1) * limit,
-      take: all ? undefined : limit,
+      take: all ? 10000 : limit,
       include: {
         stockItem: {
           select: { id: true, sku: true, barcode: true, name: true, unit: true, category: true, expiryDate: true },
@@ -810,7 +1044,8 @@ router.post("/requests", requireAuth, requirePermission("inventory:request"), as
     res.status(400).json({ code: "VALIDATION_ERROR", message: "Validation failed", details: parsed.error.flatten() });
     return;
   }
-  const { items, project, requestedFor, team, timestamp } = parsed.data;
+  // Client-supplied timestamps are ignored: request dates are always server time (no backdating).
+  const { items, project, requestedFor, team } = parsed.data;
 
   // Derive requester identity strictly from authenticated user context — never client body
   const user = req.user!;
@@ -896,13 +1131,14 @@ router.post("/requests", requireAuth, requirePermission("inventory:request"), as
   // Approver is resolved strictly from database project assignment
   const resolvedApprovers = await resolveApproversForProject(projectFor);
   const approver = formatApproversField(resolvedApprovers);
-  const occurredAt = timestamp ?? new Date();
+  const occurredAt = new Date();
   const batchId = randomUUID();
 
   try {
     const created = await prisma.$transaction(async (tx) => {
-      const createdRows = await Promise.all(
-        items.map(async (rawItem) => {
+      const createdRows: any[] = [];
+      for (const rawItem of items) {
+        createdRows.push(await (async () => {
           const stockItemId = toStringOrUndefined(rawItem.id);
           const stockItem = stockItemId ? await tx.stockItem.findUnique({ where: { id: stockItemId } }) : null;
           if (!stockItemId || !stockItem) {
@@ -947,8 +1183,8 @@ router.post("/requests", requireAuth, requirePermission("inventory:request"), as
               },
             },
           });
-        })
-      );
+        })());
+      }
 
       // Durable transaction-level audit log entry
       await createAuditEntryTx(tx, {
@@ -996,11 +1232,9 @@ router.patch("/requests/:id/disburse", requireAuth, requirePermission("inventory
     const user = req.user!;
     const userRoles = (user.roles || []) as string[];
     const userPerms = (user.permissions || []) as string[];
-    const isManagerOrAdmin =
-      userRoles.includes(Role.ADMIN) ||
-      userRoles.includes(Role.RESEARCH_ADMIN) ||
-      userPerms.includes("admin:all") ||
-      userPerms.includes("inventory:manage");
+    const isManagerOrAdmin = isInventoryManager(user);
+    void userRoles;
+    void userPerms;
 
     // If reversing disbursement, enforce administrative authority and mandatory documented reason
     if (!markAsDisbursed) {
@@ -1039,18 +1273,22 @@ router.patch("/requests/:id/disburse", requireAuth, requirePermission("inventory
       const currentRemark = movement.remark || "";
       let nextRemark = currentRemark;
 
+      const alreadyDisbursed = isDisbursedRemark(currentRemark);
       if (markAsDisbursed) {
-        if (!currentRemark.includes("[DISBURSED]")) {
-          const tag = `[DISBURSED on ${today} by ${officerName}]`;
-          nextRemark = currentRemark ? `${currentRemark} · ${tag}` : tag;
+        if (alreadyDisbursed) {
+          // Idempotent: a second click must not add a second disbursement record
+          throw new Error("ALREADY_DISBURSED");
         }
+        const tag = `[DISBURSED on ${today} by ${officerName}]`;
+        nextRemark = currentRemark ? `${currentRemark} · ${tag}` : tag;
       } else {
-        // Controlled audit reversal: record reversal tag rather than silent erasure
-        if (!currentRemark.includes("[DISBURSED") && !currentRemark.includes("[ISSUED")) {
+        // Controlled audit reversal: append a reversal tag, keep the original history
+        if (!alreadyDisbursed) {
           throw new Error("NOT_DISBURSED");
         }
-        const reversalTag = `[DISBURSEMENT_REVERSED on ${today} by ${officerName}: ${reversalReason}]`;
-        nextRemark = currentRemark.replace(/·?\s*\[DISBURSED[^\]]*\]/g, ` · ${reversalTag}`).trim();
+        const safeReason = reversalReason.replace(/[\[\]]/g, "").slice(0, 300);
+        const reversalTag = `[DISBURSEMENT_REVERSED on ${today} by ${officerName}: ${safeReason}]`;
+        nextRemark = `${currentRemark} · ${reversalTag}`;
       }
 
       const updatedRecord = await tx.inventoryMovement.update({
@@ -1099,6 +1337,10 @@ router.patch("/requests/:id/disburse", requireAuth, requirePermission("inventory
       res.status(400).json({ code: "INVALID_STATE", message: "Only approved or partially approved requests can be marked as disbursed." });
       return;
     }
+    if (error.message === "ALREADY_DISBURSED") {
+      res.status(409).json({ code: "ALREADY_DISBURSED", message: "This request has already been marked as disbursed." });
+      return;
+    }
     if (error.message === "NOT_DISBURSED") {
       res.status(400).json({ code: "NOT_DISBURSED", message: "Request movement is not currently marked as disbursed." });
       return;
@@ -1142,11 +1384,12 @@ router.post("/request-decisions", requireAuth, requirePermission("inventory:appr
   const decisionTimestamp = new Date();
 
   try {
-    const created = await prisma.$transaction(async (tx) => {
-      const movementTx = tx as typeof tx & InventoryMovementPrisma;
+    // Lock movements in a stable order to avoid deadlocks between concurrent approvers
+    const orderedItems = [...items].sort((x, y) => x.movementId.localeCompare(y.movementId));
+    const created = await withTxRetry(() => prisma.$transaction(async (tx) => {
       const createdRows = [];
 
-      for (const rawItem of items) {
+      for (const rawItem of orderedItems) {
         const movementId = rawItem.movementId;
         // Lock the movement row for the duration of the transaction to prevent concurrent decisions
         const movementRows = await tx.$queryRaw<any[]>(
@@ -1164,7 +1407,7 @@ router.post("/request-decisions", requireAuth, requirePermission("inventory:appr
         }
 
         // Invariant 2: Cannot modify an already disbursed or issued record
-        if (existingMovement.remark?.includes("[DISBURSED]") || existingMovement.remark?.includes("[ISSUED]")) {
+        if (isDisbursedRemark(existingMovement.remark)) {
           throw new Error(`CANNOT_MODIFY_DISBURSED:${movementId}`);
         }
 
@@ -1219,109 +1462,10 @@ router.post("/request-decisions", requireAuth, requirePermission("inventory:appr
             throw new Error(`INSUFFICIENT_STOCK:${stockItem.name}`);
           }
 
-          // Strict Lot balance verification & FEFO auto-allocation
-          if (allocatedLotNumber) {
-            // Verify specific lot balance if one was attached to the request
-            const [lotCheckIns, lotCheckOuts, lotRecord] = await Promise.all([
-              tx.inventoryMovement.aggregate({
-                where: { stockItemId: stockItem.id, lotNumber: allocatedLotNumber, movementType: "CHECK_IN" },
-                _sum: { quantity: true },
-              }),
-              tx.inventoryMovement.aggregate({
-                where: {
-                  stockItemId: stockItem.id,
-                  lotNumber: allocatedLotNumber,
-                  movementType: "CHECK_OUT",
-                  status: { in: ["APPROVED", "PARTIAL"] },
-                },
-                _sum: { quantity: true },
-              }),
-              tx.inventoryMovement.findFirst({
-                where: { stockItemId: stockItem.id, lotNumber: allocatedLotNumber, movementType: "CHECK_IN" },
-                select: { expiryDate: true },
-                orderBy: { occurredAt: "desc" },
-              }),
-            ]);
-            const totalLotIn = lotCheckIns._sum.quantity || 0;
-            const totalLotOut = lotCheckOuts._sum.quantity || 0;
-            const availableLotBalance = totalLotIn - totalLotOut;
-            if (totalLotIn === 0) {
-              throw new Error(`UNKNOWN_LOT:${stockItem.name} (Lot "${allocatedLotNumber}" has no check-in records)`);
-            }
-            if (delta > availableLotBalance) {
-              throw new Error(`INSUFFICIENT_LOT_BALANCE:${stockItem.name} (Lot "${allocatedLotNumber}" available: ${availableLotBalance}, requested: ${delta})`);
-            }
-            if (lotRecord?.expiryDate && lotRecord.expiryDate < new Date()) {
-              throw new Error(`EXPIRED_LOT:${stockItem.name} (Lot "${allocatedLotNumber}" expired on ${lotRecord.expiryDate.toISOString().slice(0, 10)})`);
-            }
-            if (lotRecord?.expiryDate) {
-              allocatedExpiryDate = lotRecord.expiryDate;
-            }
-          } else {
-            // FEFO auto-selection: find unexpired check-in lots ordered by expiryDate ASC
-            const now = new Date();
-            const checkInLots = await tx.inventoryMovement.findMany({
-              where: {
-                stockItemId: stockItem.id,
-                movementType: "CHECK_IN",
-                lotNumber: { not: null },
-                OR: [
-                  { expiryDate: null },
-                  { expiryDate: { gt: now } },
-                ],
-              },
-              select: { lotNumber: true, expiryDate: true },
-              orderBy: [{ expiryDate: "asc" }, { occurredAt: "asc" }],
-            });
-
-            const distinctLots: Array<{ lotNumber: string; expiryDate: Date | null }> = [];
-            const seen = new Set<string>();
-            for (const item of checkInLots) {
-              if (item.lotNumber && !seen.has(item.lotNumber)) {
-                seen.add(item.lotNumber);
-                distinctLots.push({ lotNumber: item.lotNumber, expiryDate: item.expiryDate });
-              }
-            }
-
-            let fefoLotSelected: { lotNumber: string; expiryDate: Date | null } | null = null;
-            for (const cand of distinctLots) {
-              const [candIn, candOut] = await Promise.all([
-                tx.inventoryMovement.aggregate({
-                  where: { stockItemId: stockItem.id, lotNumber: cand.lotNumber, movementType: "CHECK_IN" },
-                  _sum: { quantity: true },
-                }),
-                tx.inventoryMovement.aggregate({
-                  where: {
-                    stockItemId: stockItem.id,
-                    lotNumber: cand.lotNumber,
-                    movementType: "CHECK_OUT",
-                    status: { in: ["APPROVED", "PARTIAL"] },
-                  },
-                  _sum: { quantity: true },
-                }),
-              ]);
-              const lotBalance = (candIn._sum.quantity || 0) - (candOut._sum.quantity || 0);
-              if (lotBalance >= delta) {
-                fefoLotSelected = cand;
-                break;
-              }
-            }
-
-            if (distinctLots.length > 0 && !fefoLotSelected) {
-              throw new Error(`INSUFFICIENT_UNEXPIRED_LOT_BALANCE:${stockItem.name} (No single unexpired lot has sufficient balance of ${delta} units)`);
-            }
-
-            if (fefoLotSelected) {
-              allocatedLotNumber = fefoLotSelected.lotNumber;
-              allocatedExpiryDate = fefoLotSelected.expiryDate;
-            } else {
-              if (stockItem.expiryDate && stockItem.expiryDate < now) {
-                throw new Error(`EXPIRED_ITEM:${stockItem.name} (Item stock expired on ${stockItem.expiryDate.toISOString().slice(0, 10)})`);
-              }
-              allocatedLotNumber = stockItem.lotNumber || null;
-              allocatedExpiryDate = stockItem.expiryDate || null;
-            }
-          }
+          // Lot allocation: requested lot or FEFO; never from expired lots
+          const allocation = await allocateLot(tx, stockItem, delta, allocatedLotNumber);
+          allocatedLotNumber = allocation.lotNumber;
+          allocatedExpiryDate = allocation.expiryDate;
 
           const nextQuantity = currentQuantity - delta;
           const nextCheckOutTotal = Number(stockItem.checkOutTotal ?? 0) + delta;
@@ -1409,7 +1553,38 @@ router.post("/request-decisions", requireAuth, requirePermission("inventory:appr
       }
 
       return createdRows;
-    });
+    }, { timeout: 20000 }));
+
+    // Keep the Google Sheets mirror in step with stock deducted on approval
+    // (movement rows + item balances, one call at a time to respect Sheets API quotas)
+    const issuedMovements = created.filter((m: any) => (m.status === "APPROVED" || m.status === "PARTIAL") && Number(m.quantity) > 0);
+    if (issuedMovements.length > 0) {
+      (async () => {
+        for (const m of issuedMovements as any[]) {
+          await GoogleSheetsSyncService.syncMovement({
+            id: m.id,
+            stockItemSku: m.stockItem?.sku,
+            stockItemName: m.stockItem?.name,
+            movementType: "CHECK_OUT",
+            quantity: m.quantity,
+            unit: m.stockItem?.unit,
+            requestedBy: m.requestedBy,
+            projectFor: m.projectFor,
+            status: m.status,
+            remark: m.remark,
+            occurredAt: m.decisionAt ?? m.occurredAt,
+          });
+        }
+        const itemIds = Array.from(new Set(issuedMovements.map((m: any) => m.stockItemId)));
+        const rows = await prisma.stockItem.findMany({ where: { id: { in: itemIds } } });
+        for (const it of rows) {
+          await GoogleSheetsSyncService.syncStockItem({
+            sku: it.sku, name: it.name, category: it.category, unit: it.unit, quantity: it.quantity,
+            minThreshold: it.minThreshold, checkInTotal: it.checkInTotal, checkOutTotal: it.checkOutTotal,
+          });
+        }
+      })().catch((err) => logger.error(err, "Google Sheets sync after approval failed"));
+    }
 
     // Send email notification for approved items
     const approvedMovements = created.filter(
@@ -1417,7 +1592,7 @@ router.post("/request-decisions", requireAuth, requirePermission("inventory:appr
     );
     if (approvedMovements.length > 0) {
       const managerName = userDisplayName || user?.email || "Inventory Manager";
-      const inventoryWorkerEmail = env.INVENTORY_DISPATCH_EMAIL || "betelihemashagrie21@gmail.com";
+      const inventoryWorkerEmail = (env.INVENTORY_DISPATCH_EMAIL || "").trim();
       const primaryProject = approvedMovements[0]?.projectFor || "MNTD";
       const requestedBy = approvedMovements[0]?.requestedBy;
       const requesterEmail = requestedBy && requestedBy.includes("@") ? requestedBy.trim() : null;
@@ -1435,9 +1610,13 @@ router.post("/request-decisions", requireAuth, requirePermission("inventory:appr
         })),
       };
 
-      sendApprovedRequestsNotificationEmail(inventoryWorkerEmail, emailPayload).catch((err) =>
-        logger.error(err, "Error dispatching approved request email notification to Inventory Worker")
-      );
+      if (inventoryWorkerEmail) {
+        sendApprovedRequestsNotificationEmail(inventoryWorkerEmail, emailPayload).catch((err) =>
+          logger.error(err, "Error dispatching approved request email notification to Inventory Worker")
+        );
+      } else {
+        logger.warn("INVENTORY_DISPATCH_EMAIL is not configured; store-keeper approval email skipped");
+      }
 
       if (requesterEmail && requesterEmail.toLowerCase() !== inventoryWorkerEmail.toLowerCase()) {
         sendApprovedRequestsNotificationEmail(requesterEmail, emailPayload).catch((err) =>
@@ -1468,8 +1647,7 @@ router.post("/request-decisions", requireAuth, requirePermission("inventory:appr
       res.status(403).json({ code: "FORBIDDEN", message: "You are not authorized to make decisions for one or more items in this batch." });
       return;
     }
-    if (message.startsWith("INSUFFICIENT_STOCK:")) {
-      res.status(400).json({ code: "INSUFFICIENT_STOCK", message: `Insufficient stock for ${message.split(":")[1]}.` });
+    if (sendStockError(res, error)) {
       return;
     }
     if (message.startsWith("MOVEMENT_NOT_FOUND:")) {
@@ -1487,11 +1665,9 @@ router.get("/analytics", requireAuth, requirePermission("inventory:read"), async
     const category = String(req.query.category ?? "ALL").trim();
     const days = String(req.query.days ?? "180").trim();
 
-    const payload = await computeInventoryAnalytics({
-      project,
-      category,
-      days,
-    });
+    const payload = await cachedReadModel(`analytics|${project}|${category}|${days}`, () =>
+      computeInventoryAnalytics({ project, category, days })
+    );
 
     res.json(payload);
   } catch (error) {
@@ -1520,101 +1696,90 @@ router.post("/google-sheets/sync", requireAuth, requireRole(Role.ADMIN, Role.RES
 
 // ─── Inter-Project Loans & Project Stock Ledger ──────────────────────────────
 
+/**
+ * Organisational policy: which named staff approve loans for each lending project.
+ * Names are resolved to real user accounts (exact display-name match, approval
+ * permission required) when a loan is created; authorization is then checked
+ * by user ID, never by fuzzy name matching.
+ */
 export function getApproverForProjectFallback(project?: string | null): string {
   if (!project) return "Assalif Demissew";
   const p = project.toUpperCase().trim();
+  const tokens = new Set(p.split(/[^A-Z0-9]+/).filter(Boolean));
+  const has = (word: string) => tokens.has(word) || p.replace(/[^A-Z0-9]/g, "").includes(word) && word.length >= 5;
 
-  // 1. HAMMS(common) = either Alemayehu Godana or Assalif Demissew
-  if (p.includes("COMMON")) {
-    return "Alemayehu Godana, Assalif Demissew";
-  }
-
-  // 2. HAMMS(vector) = Assalif Demissew
-  if (p.includes("VECTOR")) {
-    return "Assalif Demissew";
-  }
-
-  // 3. HAMMS(paracite) / HAMMS(parasite) = Alemayehu Godana
-  if (p.includes("PARASITE") || p.includes("PARACITE")) {
-    return "Alemayehu Godana";
-  }
-
-  // 4. TMDA = Migbaru
-  if (p.includes("TMDA")) {
-    return "Migbaru Kefallew";
-  }
-
-  // 5. TES = Alemayehu Godana, Migbaru Kefallew, Wakweya Chali
-  if (p.includes("TES")) {
-    return "Alemayehu Godana, Migbaru Kefallew, Wakweya Chali";
-  }
-
-  // 6. AnoSTEP = Assalif Demissew
-  if (p.includes("ANOSTEP")) {
-    return "Assalif Demissew";
-  }
-
-  // 7. PvSTATEM / PvSero = Tilahun Ketema, Tadele Emiru
-  if (p.includes("PVSTATEM") || p.includes("PVSERO")) {
-    return "Tilahun Ketema, Tadele Emiru";
-  }
-
-  // 8. CDC = Assalif Demissew
-  if (p.includes("CDC")) {
-    return "Assalif Demissew";
-  }
-
-  // 9. Gov't = Assalif Demissew, Tegbar Getahun, Tadele Emiru
-  if (p.includes("GOV")) {
-    return "Assalif Demissew, Tegbar Getahun, Tadele Emiru";
-  }
-
-  // 10. DRIVAX = Wakweya Chali
-  if (p.includes("DRIVAX")) {
-    return "Wakweya Chali";
-  }
-
-  // General HAMMS fallback
-  if (p.includes("HAMMS")) {
-    return "Alemayehu Godana, Assalif Demissew";
-  }
-
+  if (has("COMMON")) return "Alemayehu Godana, Assalif Demissew";
+  if (has("VECTOR")) return "Assalif Demissew";
+  if (has("PARASITE") || has("PARACITE")) return "Alemayehu Godana";
+  if (has("TMDA")) return "Migbaru Kefallew";
+  if (tokens.has("TES")) return "Alemayehu Godana, Migbaru Kefallew, Wakweya Chali";
+  if (has("ANOSTEP")) return "Assalif Demissew";
+  if (has("PVSTATEM") || has("PVSERO")) return "Tilahun Ketema, Tadele Emiru";
+  if (tokens.has("CDC")) return "Assalif Demissew";
+  if (tokens.has("GOV") || tokens.has("GOVT") || has("GOVERNMENT")) return "Assalif Demissew, Tegbar Getahun, Tadele Emiru";
+  if (has("DRIVAX")) return "Wakweya Chali";
+  if (has("HAMMS")) return "Alemayehu Godana, Assalif Demissew";
   return "Assalif Demissew";
 }
 
+/** Resolve the approvers of a loan for `lenderProject` to real user accounts. */
+export async function resolveLoanApprovers(lenderProject: string): Promise<ResolvedApprover[]> {
+  const result = new Map<string, ResolvedApprover>();
+  const policyNames = getApproverForProjectFallback(lenderProject).split(",").map((n) => n.trim()).filter(Boolean);
+  const named = await prisma.user.findMany({
+    where: { OR: policyNames.map((n) => ({ displayName: { equals: n, mode: "insensitive" as const } })) },
+    select: { id: true, displayName: true, email: true, roles: true, permissions: true },
+  });
+  for (const u of named) {
+    if (userCan(u, "inventory:approve")) {
+      result.set(u.id, { id: u.id, displayName: u.displayName || u.email, email: u.email });
+    }
+  }
+  // Project-specific approvers (Study PI, staff assigned to the project with an approval role).
+  // The generic administrator fallback is used only when nobody else could be resolved;
+  // administrators can decide any loan through their role regardless.
+  const projectApprovers = await resolveApproversForProject(lenderProject, { adminFallback: false });
+  projectApprovers.forEach((a) => result.set(a.id, a));
+  if (result.size === 0) {
+    (await resolveApproversForProject(null)).forEach((a) => result.set(a.id, a));
+  }
+  return Array.from(result.values());
+}
+
+/** Loan approver check: ID-based (via isUserAuthorizedForApprovers); admins/managers always allowed. */
 export function isUserApproverForProject(
-  user: { displayName?: string | null; email?: string | null; roles?: string[] } | null | undefined,
+  user: { id?: string | null; displayName?: string | null; email?: string | null; roles?: string[]; permissions?: string[] } | null | undefined,
   project?: string | null,
   approverField?: string | null
 ): boolean {
   if (!user) return false;
-  const roles = user.roles || [];
-  if (roles.includes("ADMIN") || roles.includes("RESEARCH_ADMIN")) return true;
+  return isUserAuthorizedForApprovers(user, approverField || "", project);
+}
 
-  const userDisplayName = (user.displayName ?? "").toLowerCase().trim();
-  const userEmail = (user.email ?? "").toLowerCase().trim();
-  const assignedStr = (approverField || "").trim();
-  const fallbackStr = getApproverForProjectFallback(project);
-  const combined = `${assignedStr}, ${fallbackStr}`.toLowerCase();
+async function generateLoanCode(attempt: number): Promise<string> {
+  const year = new Date().getFullYear();
+  const prefix = `LN-${year}-`;
+  const last = await prisma.projectLoan.findFirst({
+    where: { loanCode: { startsWith: prefix } },
+    orderBy: { loanCode: "desc" },
+    select: { loanCode: true },
+  });
+  const lastNum = last ? parseInt(last.loanCode.slice(prefix.length), 10) || 0 : 0;
+  return `${prefix}${String(lastNum + 1 + attempt).padStart(4, "0")}`;
+}
 
-  const names = combined.split(/[,/]| and /).map((n) => n.trim()).filter(Boolean);
-
-  for (const name of names) {
-    if (name.includes("alemayehu") && (userDisplayName.includes("alemayehu") || userEmail.includes("alexbiology"))) return true;
-    if (name.includes("migbaru") && (userDisplayName.includes("migbaru") || userEmail.includes("migbaru"))) return true;
-    if (name.includes("assalif") && (userDisplayName.includes("assalif") || userEmail.includes("ashifera") || userEmail.includes("assalif"))) return true;
-    if (name.includes("tilahun") && (userDisplayName.includes("tilahun") || userEmail.includes("tilahun"))) return true;
-    if (name.includes("wakweya") && (userDisplayName.includes("wakweya") || userEmail.includes("wakeya") || userEmail.includes("wakweya"))) return true;
-    if (name.includes("tadele") && (userDisplayName.includes("tadele") || userEmail.includes("tadele"))) return true;
-    if (name.includes("tegbar") && (userDisplayName.includes("tegbar") || userEmail.includes("tegbar"))) return true;
-
-    const parts = name.split(/\s+/).filter(Boolean);
-    if (parts.length > 0 && parts.every((p) => userDisplayName.includes(p) || userEmail.includes(p))) {
-      return true;
+/** Creates a loan with a unique sequential code, retrying if two users submit at the same moment. */
+async function createLoanWithCode(data: Record<string, unknown>) {
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const loanCode = await generateLoanCode(attempt);
+    try {
+      return await prisma.projectLoan.create({ data: { ...data, loanCode } as any, include: { stockItem: true } });
+    } catch (err: any) {
+      if (err?.code === "P2002") continue;
+      throw err;
     }
   }
-
-  return false;
+  throw new Error("LOAN_CODE_EXHAUSTED");
 }
 
 // GET /domains/inventory/project-stock - Get real-time stock balance held by each project
@@ -1622,26 +1787,20 @@ router.get("/project-stock", requireAuth, requirePermission("inventory:read"), a
   const project = String(req.query.project ?? "").trim();
   const stockItemId = String(req.query.stockItemId ?? "").trim();
 
-  const whereMovements: any = {};
-  if (stockItemId) {
-    whereMovements.stockItemId = stockItemId;
-  }
-  if (project && project !== "ALL") {
-    whereMovements.OR = [
-      { projectFor: { equals: project, mode: "insensitive" } },
-      { destination: { equals: project, mode: "insensitive" } },
-    ];
-  }
-
-  const [movements, activeLoans] = await Promise.all([
-    prisma.inventoryMovement.findMany({
-      where: whereMovements,
-      include: {
-        stockItem: {
-          select: { id: true, sku: true, name: true, unit: true, category: true, quantity: true },
-        },
-      },
-    }),
+  // Aggregate per (item, project) in PostgreSQL instead of loading every movement into memory
+  const itemFilter = stockItemId ? Prisma.sql`AND m."stockItemId" = ${stockItemId}` : Prisma.empty;
+  const projectFilter = project && project !== "ALL"
+    ? Prisma.sql`AND LOWER(COALESCE(NULLIF(TRIM(m."projectFor"), ''), NULLIF(TRIM(m."destination"), ''), 'General Stock')) = LOWER(${project})`
+    : Prisma.empty;
+  const [grouped, activeLoans] = await Promise.all([
+    prisma.$queryRaw<Array<{ stockItemId: string; project: string; name: string; sku: string; unit: string | null; category: string | null; totalCheckIn: bigint | number; totalCheckOut: bigint | number }>>`
+      SELECT m."stockItemId", s.name, s.sku, s.unit, s.category,
+             COALESCE(NULLIF(TRIM(m."projectFor"), ''), NULLIF(TRIM(m."destination"), ''), 'General Stock') AS project,
+             COALESCE(SUM(m.quantity) FILTER (WHERE m."movementType" = 'CHECK_IN' AND m.status = 'APPROVED'), 0) AS "totalCheckIn",
+             COALESCE(SUM(m.quantity) FILTER (WHERE m."movementType" = 'CHECK_OUT' AND m.status IN ('APPROVED','PARTIAL')), 0) AS "totalCheckOut"
+      FROM "InventoryMovement" m JOIN "StockItem" s ON s.id = m."stockItemId"
+      WHERE 1=1 ${itemFilter} ${projectFilter}
+      GROUP BY m."stockItemId", s.name, s.sku, s.unit, s.category, 6`,
     prisma.projectLoan.findMany({
       where: {
         status: "APPROVED",
@@ -1649,6 +1808,7 @@ router.get("/project-stock", requireAuth, requirePermission("inventory:read"), a
       },
     }),
   ]);
+  const movements = grouped.map((g) => ({ ...g, totalCheckIn: Number(g.totalCheckIn), totalCheckOut: Number(g.totalCheckOut) }));
 
   const map = new Map<string, {
     stockItemId: string;
@@ -1665,31 +1825,19 @@ router.get("/project-stock", requireAuth, requirePermission("inventory:read"), a
   }>();
 
   for (const m of movements) {
-    const rawProj = (m.projectFor || m.destination || "").trim();
-    const proj = rawProj || "General Stock";
-    if (project && project !== "ALL" && proj.toLowerCase() !== project.toLowerCase()) continue;
-
-    const key = `${m.stockItemId}__${proj}`;
-    const cur = map.get(key) || {
+    map.set(`${m.stockItemId}__${m.project}`, {
       stockItemId: m.stockItemId,
-      project: proj,
-      name: m.stockItem?.name || "Unknown",
-      sku: m.stockItem?.sku || "—",
-      unit: m.stockItem?.unit || "units",
-      category: m.stockItem?.category || "General",
-      totalCheckIn: 0,
-      totalCheckOut: 0,
+      project: m.project,
+      name: m.name || "Unknown",
+      sku: m.sku || "—",
+      unit: m.unit || "units",
+      category: m.category || "General",
+      totalCheckIn: m.totalCheckIn,
+      totalCheckOut: m.totalCheckOut,
       loanedOut: 0,
       loanedIn: 0,
       availableBalance: 0,
-    };
-
-    if (m.movementType === "CHECK_IN" && m.status === "APPROVED") {
-      cur.totalCheckIn += Number(m.quantity || 0);
-    } else if (m.movementType === "CHECK_OUT" && (m.status === "APPROVED" || m.status === "PARTIAL")) {
-      cur.totalCheckOut += Number(m.quantity || 0);
-    }
-    map.set(key, cur);
+    });
   }
 
   for (const l of activeLoans) {
@@ -1697,12 +1845,12 @@ router.get("/project-stock", requireAuth, requirePermission("inventory:read"), a
     const lenderKey = `${l.stockItemId}__${l.lenderProject}`;
     if (map.has(lenderKey)) {
       const cur = map.get(lenderKey)!;
-      cur.loanedOut += Number(l.approvedQuantity || l.requestedQuantity || 0);
+      cur.loanedOut += Math.max(0, Number(l.approvedQuantity || l.requestedQuantity || 0) - Number(l.returnedQuantity || 0));
     }
     const borrowerKey = `${l.stockItemId}__${l.borrowerProject}`;
     if (map.has(borrowerKey)) {
       const cur = map.get(borrowerKey)!;
-      cur.loanedIn += Number(l.approvedQuantity || l.requestedQuantity || 0);
+      cur.loanedIn += Math.max(0, Number(l.approvedQuantity || l.requestedQuantity || 0) - Number(l.returnedQuantity || 0));
     }
   }
 
@@ -1765,7 +1913,7 @@ router.get("/loans", requireAuth, requirePermission("inventory:read"), async (re
 router.get("/loans/pending-count", requireAuth, requirePermission("inventory:read"), async (req: Request, res: Response) => {
   const user = req.user;
   const userRoles = user?.roles ?? [];
-  const isAdmin = userRoles.includes(Role.ADMIN) || userRoles.includes(Role.RESEARCH_ADMIN);
+  const isAdmin = isInventoryManager(user) || (userRoles.includes(Role.ADMIN) && !isInventoryViewOnly(user));
 
   const pendingLoans = await prisma.projectLoan.findMany({
     where: { status: "PENDING" },
@@ -1786,195 +1934,111 @@ router.get("/loans/pending-count", requireAuth, requirePermission("inventory:rea
 
   const userWithDisplayName = { ...user, displayName: userDisplayName };
 
-  const count = pendingLoans.filter((loan) => {
-    if (loan.requestedTo) {
-      const reqToLower = loan.requestedTo.toLowerCase();
-      if (userEmail && reqToLower.includes(userEmail)) return true;
-      if (userDisplayName && reqToLower.includes(userDisplayName)) return true;
-    }
-    return isUserApproverForProject(userWithDisplayName, loan.lenderProject, loan.requestedTo);
-  }).length;
+  void userEmail;
+  const count = pendingLoans.filter((loan) => isUserApproverForProject(userWithDisplayName, loan.lenderProject, loan.requestedTo)).length;
 
   res.json({ count });
 });
 
 // POST /domains/inventory/loans - Create new inter-project loan request (single or batch)
 router.post("/loans", requireAuth, requirePermission("inventory:request"), async (req: Request, res: Response) => {
-  // 1. Batch support: if body contains items array
-  if (Array.isArray(req.body.items)) {
-    const parsedBatch = CreateProjectLoanBatchSchema.safeParse(req.body);
-    if (!parsedBatch.success) {
-      res.status(400).json({ code: "VALIDATION_ERROR", message: "Validation failed", details: parsedBatch.error.flatten() });
-      return;
-    }
-
-    const createdLoans = [];
-    const startCount = await prisma.projectLoan.count();
-    const currentYear = new Date().getFullYear();
-
-    for (let i = 0; i < parsedBatch.data.items.length; i++) {
-      const item = parsedBatch.data.items[i];
-      if (item.borrowerProject.trim().toLowerCase() === item.lenderProject.trim().toLowerCase()) {
-        res.status(400).json({ code: "INVALID_PROJECT", message: "Borrowing project and lending project cannot be the same" });
-        return;
-      }
-
-      const stockItem = await prisma.stockItem.findUnique({ where: { id: item.stockItemId } });
-      if (!stockItem) {
-        res.status(404).json({ code: "ITEM_NOT_FOUND", message: `Stock item not found for id ${item.stockItemId}` });
-        return;
-      }
-
-      const approvers = await resolveApproversForProject(item.lenderProject);
-      const fallbackApproverName = getApproverForProjectFallback(item.lenderProject);
-      const hasSpecificApprovers = approvers.some(
-        (a) => a.displayName && !a.displayName.toLowerCase().includes("administrator")
-      );
-      const requestedToStr = hasSpecificApprovers
-        ? approvers.map((a) => a.displayName).join(", ")
-        : fallbackApproverName;
-
-      const loanCode = `LN-${currentYear}-${String(startCount + i + 1).padStart(4, "0")}`;
-
-      const loan = await prisma.projectLoan.create({
-        data: {
-          loanCode,
-          stockItemId: item.stockItemId,
-          borrowerProject: item.borrowerProject.trim(),
-          lenderProject: item.lenderProject.trim(),
-          requestedBy: (req.user as any)?.displayName || req.user?.email || "Unknown Requester",
-          requestedTo: requestedToStr,
-          requestedQuantity: item.requestedQuantity,
-          dueDate: item.dueDate ? new Date(item.dueDate) : null,
-          requestNotes: item.requestNotes ? item.requestNotes.trim() : null,
-          status: "PENDING",
-        },
-        include: {
-          stockItem: true,
-        },
-      });
-
-      for (const approver of approvers) {
-        try {
-          await prisma.notification.create({
-            data: {
-              userId: approver.id,
-              kind: "IN_APP",
-              title: `Inter-Project Loan Request: ${loan.loanCode}`,
-              body: `${loan.requestedBy} requested to loan ${item.requestedQuantity} ${stockItem.unit} of ${stockItem.name} from ${item.lenderProject} to ${item.borrowerProject}.`,
-            },
-          });
-        } catch (notifErr) {
-          logger.warn(notifErr, `Failed to deliver notification to approver ${approver.email}`);
-        }
-      }
-
-      await createAuditEntry({
-        action: "CREATE",
-        entityType: "ProjectLoan",
-        entityId: loan.id,
-        userId: req.user?.id || "system",
-        afterJson: {
-          operation: "inventory:loan:requested",
-          loanCode: loan.loanCode,
-          stockItemId: item.stockItemId,
-          borrowerProject: item.borrowerProject,
-          lenderProject: item.lenderProject,
-          requestedQuantity: item.requestedQuantity,
-          requestedBy: loan.requestedBy,
-          requestedTo: requestedToStr,
-        },
-      });
-
-      createdLoans.push(loan);
-    }
-
-    res.status(201).json({ data: createdLoans, count: createdLoans.length, message: `Successfully submitted ${createdLoans.length} inter-project loan request(s)` });
-    return;
-  }
-
-  // 2. Single item support
-  const parsed = CreateProjectLoanSchema.safeParse(req.body);
+  const isBatch = Array.isArray(req.body?.items);
+  const parsed = isBatch ? CreateProjectLoanBatchSchema.safeParse(req.body) : CreateProjectLoanSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ code: "VALIDATION_ERROR", message: "Validation failed", details: parsed.error.flatten() });
     return;
   }
-  const { stockItemId, borrowerProject, lenderProject, requestedQuantity, dueDate, requestNotes } = parsed.data;
-
-  if (borrowerProject.trim().toLowerCase() === lenderProject.trim().toLowerCase()) {
-    res.status(400).json({ code: "INVALID_PROJECT", message: "Borrowing project and lending project cannot be the same" });
+  const items = isBatch ? (parsed.data as any).items as any[] : [parsed.data as any];
+  if (items.length > 100) {
+    res.status(400).json({ code: "VALIDATION_ERROR", message: "At most 100 loan items per submission" });
     return;
   }
 
-  const stockItem = await prisma.stockItem.findUnique({ where: { id: stockItemId } });
-  if (!stockItem) {
-    res.status(404).json({ code: "ITEM_NOT_FOUND", message: "Stock item not found" });
-    return;
-  }
-
-  const approvers = await resolveApproversForProject(lenderProject);
-  const fallbackApproverName = getApproverForProjectFallback(lenderProject);
-  const hasSpecificApprovers = approvers.some(
-    (a) => a.displayName && !a.displayName.toLowerCase().includes("administrator")
-  );
-  const requestedToStr = hasSpecificApprovers
-    ? approvers.map((a) => a.displayName).join(", ")
-    : fallbackApproverName;
-
-  const count = await prisma.projectLoan.count();
-  const loanCode = `LN-${new Date().getFullYear()}-${String(count + 1).padStart(4, "0")}`;
-
-  const loan = await prisma.projectLoan.create({
-    data: {
-      loanCode,
-      stockItemId,
-      borrowerProject: borrowerProject.trim(),
-      lenderProject: lenderProject.trim(),
-      requestedBy: (req.user as any)?.displayName || req.user?.email || "Unknown Requester",
-      requestedTo: requestedToStr,
-      requestedQuantity,
-      dueDate: dueDate ? new Date(dueDate) : null,
-      requestNotes: requestNotes ? requestNotes.trim() : null,
-      status: "PENDING",
-    },
-    include: {
-      stockItem: true,
-    },
-  });
-
-  for (const approver of approvers) {
-    try {
-      await prisma.notification.create({
-        data: {
-          userId: approver.id,
-          kind: "IN_APP",
-          title: `Inter-Project Loan Request: ${loan.loanCode}`,
-          body: `${loan.requestedBy} requested to loan ${requestedQuantity} ${stockItem.unit} of ${stockItem.name} from ${lenderProject} to ${borrowerProject}.`,
-        },
-      });
-    } catch (notifErr) {
-      logger.warn(notifErr, `Failed to deliver notification to approver ${approver.email}`);
+  // Validate every line before creating anything (no half-created batches)
+  const stockItems = new Map<string, any>();
+  for (const item of items) {
+    if (item.borrowerProject.trim().toLowerCase() === item.lenderProject.trim().toLowerCase()) {
+      res.status(400).json({ code: "INVALID_PROJECT", message: "Borrowing project and lending project cannot be the same" });
+      return;
+    }
+    for (const proj of [item.borrowerProject, item.lenderProject]) {
+      if (!(await projectExists(prisma, proj))) {
+        res.status(400).json({ code: "INVALID_PROJECT", message: `Project "${proj}" is not recognized in master data or active projects.` });
+        return;
+      }
+    }
+    const stockItem = stockItems.get(item.stockItemId) ?? await prisma.stockItem.findUnique({ where: { id: item.stockItemId } });
+    if (!stockItem) {
+      res.status(404).json({ code: "ITEM_NOT_FOUND", message: `Stock item not found for id ${item.stockItemId}` });
+      return;
+    }
+    stockItems.set(item.stockItemId, stockItem);
+    if (item.dueDate && Number.isNaN(new Date(item.dueDate).getTime())) {
+      res.status(400).json({ code: "VALIDATION_ERROR", message: "dueDate is not a valid date" });
+      return;
     }
   }
 
-  await createAuditEntry({
-    action: "CREATE",
-    entityType: "ProjectLoan",
-    entityId: loan.id,
-    userId: req.user?.id || "system",
-    afterJson: {
-      operation: "inventory:loan:requested",
-      loanCode: loan.loanCode,
-      stockItemId,
-      borrowerProject,
-      lenderProject,
-      requestedQuantity,
-      requestedBy: loan.requestedBy,
-      requestedTo: requestedToStr,
-    },
-  });
+  const requesterName = req.user?.displayName || req.user?.email || "Unknown Requester";
+  const createdLoans = [];
+  for (const item of items) {
+    const stockItem = stockItems.get(item.stockItemId);
+    const approvers = await resolveLoanApprovers(item.lenderProject);
+    const requestedToStr = formatApproversField(approvers);
 
-  res.status(201).json({ data: loan, message: "Inter-project loan request created successfully" });
+    const loan = await createLoanWithCode({
+      stockItemId: item.stockItemId,
+      borrowerProject: item.borrowerProject.trim(),
+      lenderProject: item.lenderProject.trim(),
+      requestedBy: requesterName,
+      requestedTo: requestedToStr,
+      requestedQuantity: item.requestedQuantity,
+      dueDate: item.dueDate ? new Date(item.dueDate) : null,
+      requestNotes: item.requestNotes ? String(item.requestNotes).trim().slice(0, 1000) : null,
+      status: "PENDING",
+    });
+
+    for (const approver of approvers) {
+      try {
+        await prisma.notification.create({
+          data: {
+            userId: approver.id,
+            kind: "IN_APP",
+            title: `Inter-Project Loan Request: ${loan.loanCode}`,
+            body: `${loan.requestedBy} requested to loan ${item.requestedQuantity} ${stockItem.unit} of ${stockItem.name} from ${item.lenderProject} to ${item.borrowerProject}.`,
+          },
+        });
+      } catch (notifErr) {
+        logger.warn(notifErr, `Failed to deliver notification to approver ${approver.email}`);
+      }
+    }
+
+    await createAuditEntry({
+      action: "CREATE",
+      entityType: "ProjectLoan",
+      entityId: loan.id,
+      userId: req.user?.id,
+      afterJson: {
+        operation: "inventory:loan:requested",
+        loanCode: loan.loanCode,
+        stockItemId: item.stockItemId,
+        borrowerProject: item.borrowerProject,
+        lenderProject: item.lenderProject,
+        requestedQuantity: item.requestedQuantity,
+        requestedBy: loan.requestedBy,
+        requestedTo: requestedToStr,
+      },
+      ip: req.ip,
+      userAgent: req.get("user-agent"),
+    });
+    createdLoans.push(loan);
+  }
+
+  if (isBatch) {
+    res.status(201).json({ data: createdLoans, count: createdLoans.length, message: `Successfully submitted ${createdLoans.length} inter-project loan request(s)` });
+  } else {
+    res.status(201).json({ data: createdLoans[0], message: "Inter-project loan request created successfully" });
+  }
 });
 
 // POST /domains/inventory/loans/:id/decision - Approve or Reject inter-project loan
@@ -1987,10 +2051,7 @@ router.post("/loans/:id/decision", requireAuth, requirePermission("inventory:app
   }
   const { status, approvedQuantity, decisionNotes } = parsed.data;
 
-  const existing = await prisma.projectLoan.findUnique({
-    where: { id },
-    include: { stockItem: true },
-  });
+  const existing = await prisma.projectLoan.findUnique({ where: { id }, include: { stockItem: true } });
   if (!existing) {
     res.status(404).json({ code: "NOT_FOUND", message: "Loan record not found" });
     return;
@@ -2000,50 +2061,56 @@ router.post("/loans/:id/decision", requireAuth, requirePermission("inventory:app
     return;
   }
 
-  // Verify that the user has permission to approve for this lender project
-  const user = req.user;
-  let userForAuth: any = user;
-  if (!(user as any)?.displayName && user?.id) {
-    const dbUser = await prisma.user.findUnique({ where: { id: user.id }, select: { displayName: true } });
-    if (dbUser?.displayName) userForAuth = { ...user, displayName: dbUser.displayName };
-  }
-  const isAuthorized = isUserApproverForProject(userForAuth, existing.lenderProject, existing.requestedTo);
-  if (!isAuthorized) {
+  if (!isUserApproverForProject(req.user, existing.lenderProject, existing.requestedTo)) {
     res.status(403).json({
       code: "FORBIDDEN",
-      message: `You are not authorized to make decisions on loan requests for project "${existing.lenderProject}". Assigned approver: ${existing.requestedTo || "Admin"}`,
+      message: `You are not an assigned approver for loan requests from project "${existing.lenderProject}".`,
     });
     return;
   }
 
-  const finalApprovedQty = status === "APPROVED"
-    ? (typeof approvedQuantity === "number" && approvedQuantity > 0 ? approvedQuantity : existing.requestedQuantity)
-    : 0;
+  let finalApprovedQty = 0;
+  if (status === "APPROVED") {
+    const asked = typeof approvedQuantity === "number" && approvedQuantity > 0 ? Math.floor(approvedQuantity) : existing.requestedQuantity;
+    if (asked > existing.requestedQuantity) {
+      res.status(400).json({ code: "VALIDATION_ERROR", message: `Approved quantity cannot exceed the requested quantity (${existing.requestedQuantity}).` });
+      return;
+    }
+    finalApprovedQty = asked;
+  }
 
-  const updated = await prisma.projectLoan.update({
-    where: { id },
+  // Conditional update: only one approver can decide a pending loan
+  const result = await prisma.projectLoan.updateMany({
+    where: { id, status: "PENDING" },
     data: {
       status,
       approvedQuantity: finalApprovedQty,
-      decisionNotes: decisionNotes ? decisionNotes.trim() : null,
+      decisionNotes: decisionNotes ? decisionNotes.trim().slice(0, 1000) : null,
       decisionAt: new Date(),
     },
-    include: { stockItem: true },
   });
+  if (result.count === 0) {
+    res.status(409).json({ code: "CONFLICT", message: "This loan was decided by someone else a moment ago." });
+    return;
+  }
+  const updated = await prisma.projectLoan.findUnique({ where: { id }, include: { stockItem: true } });
 
   await createAuditEntry({
     action: "UPDATE",
     entityType: "ProjectLoan",
-    entityId: updated.id,
-    userId: req.user?.id || "system",
+    entityId: id,
+    userId: req.user?.id,
+    beforeJson: { status: existing.status },
     afterJson: {
       operation: `inventory:loan:${status.toLowerCase()}`,
-      loanCode: updated.loanCode,
+      loanCode: existing.loanCode,
       status,
       approvedQuantity: finalApprovedQty,
       decisionNotes,
-      decidedBy: (req.user as any)?.displayName || req.user?.email,
+      decidedBy: req.user?.displayName || req.user?.email,
     },
+    ip: req.ip,
+    userAgent: req.get("user-agent"),
   });
 
   res.json({ data: updated, message: `Loan request has been ${status.toLowerCase()}` });
@@ -2059,10 +2126,7 @@ router.patch("/loans/:id/return", requireAuth, requirePermission("inventory:appr
   }
   const { returnedQuantity, returnNotes } = parsed.data;
 
-  const existing = await prisma.projectLoan.findUnique({
-    where: { id },
-    include: { stockItem: true },
-  });
+  const existing = await prisma.projectLoan.findUnique({ where: { id }, include: { stockItem: true } });
   if (!existing) {
     res.status(404).json({ code: "NOT_FOUND", message: "Loan record not found" });
     return;
@@ -2071,53 +2135,61 @@ router.patch("/loans/:id/return", requireAuth, requirePermission("inventory:appr
     res.status(400).json({ code: "INVALID_STATE", message: "Only approved / active loans can be returned" });
     return;
   }
-
-  const user = req.user;
-  let userForAuth: any = user;
-  if (!(user as any)?.displayName && user?.id) {
-    const dbUser = await prisma.user.findUnique({ where: { id: user.id }, select: { displayName: true } });
-    if (dbUser?.displayName) userForAuth = { ...user, displayName: dbUser.displayName };
-  }
-  const isAuthorized = isUserApproverForProject(userForAuth, existing.lenderProject, existing.requestedTo);
-  if (!isAuthorized) {
+  if (!isUserApproverForProject(req.user, existing.lenderProject, existing.requestedTo)) {
     res.status(403).json({
       code: "FORBIDDEN",
-      message: `Only the lending project manager for "${existing.lenderProject}" or an authorized administrator can confirm the return of loaned items.`,
+      message: `Only the lending project approver for "${existing.lenderProject}" or an inventory manager can confirm the return of loaned items.`,
     });
     return;
   }
 
-  const finalReturnQty = typeof returnedQuantity === "number" && returnedQuantity > 0
-    ? returnedQuantity
-    : (existing.approvedQuantity || existing.requestedQuantity);
+  const approvedTotal = existing.approvedQuantity || existing.requestedQuantity;
+  const alreadyReturned = existing.returnedQuantity || 0;
+  const outstanding = Math.max(0, approvedTotal - alreadyReturned);
+  const thisReturn = typeof returnedQuantity === "number" && returnedQuantity > 0 ? Math.floor(returnedQuantity) : outstanding;
+  if (thisReturn > outstanding) {
+    res.status(400).json({ code: "VALIDATION_ERROR", message: `Returned quantity cannot exceed the outstanding quantity (${outstanding}).` });
+    return;
+  }
+  const newReturnedTotal = alreadyReturned + thisReturn;
+  const fullyReturned = newReturnedTotal >= approvedTotal;
+  const returnedBy = req.user?.displayName || req.user?.email || "Lender Manager";
 
-  const updated = await prisma.projectLoan.update({
-    where: { id },
+  const result = await prisma.projectLoan.updateMany({
+    where: { id, status: "APPROVED", returnedQuantity: existing.returnedQuantity },
     data: {
-      status: "RETURNED",
-      returnedQuantity: finalReturnQty,
-      returnNotes: returnNotes ? returnNotes.trim() : null,
+      status: fullyReturned ? "RETURNED" : "APPROVED",
+      returnedQuantity: newReturnedTotal,
+      returnNotes: [existing.returnNotes, returnNotes ? returnNotes.trim().slice(0, 1000) : null].filter(Boolean).join(" | ") || null,
       returnedAt: new Date(),
-      returnedBy: (req.user as any)?.displayName || req.user?.email || "Lender Manager",
+      returnedBy,
     },
-    include: { stockItem: true },
   });
+  if (result.count === 0) {
+    res.status(409).json({ code: "CONFLICT", message: "This loan was updated by someone else a moment ago. Please refresh." });
+    return;
+  }
+  const updated = await prisma.projectLoan.findUnique({ where: { id }, include: { stockItem: true } });
 
   await createAuditEntry({
     action: "UPDATE",
     entityType: "ProjectLoan",
-    entityId: updated.id,
-    userId: req.user?.id || "system",
+    entityId: id,
+    userId: req.user?.id,
     afterJson: {
       operation: "inventory:loan:returned",
-      loanCode: updated.loanCode,
-      returnedQuantity: finalReturnQty,
-      returnedBy: updated.returnedBy,
+      loanCode: existing.loanCode,
+      returnedQuantity: thisReturn,
+      totalReturned: newReturnedTotal,
+      fullyReturned,
+      returnedBy,
       returnNotes,
     },
+    ip: req.ip,
+    userAgent: req.get("user-agent"),
   });
 
-  res.json({ data: updated, message: "Loan items successfully recorded as returned to lender" });
+  res.json({ data: updated, message: fullyReturned ? "Loan items successfully recorded as returned to lender" : `Partial return recorded (${newReturnedTotal} of ${approvedTotal})` });
 });
 
 router.get("/:id", requireAuth, requirePermission("inventory:read"), async (req, res) => {
@@ -2139,7 +2211,7 @@ router.post("/", requireAuth, requirePermission("inventory:manage"), auditMutati
   // enforce projectFor exists in master-data
   const projectForValue = String(req.body.projectFor ?? "MNTD").trim();
   if (projectForValue.length > 0) {
-    const found = await prisma.inventoryMasterData.findFirst({ where: { project: projectForValue } });
+    const found = await projectExists(prisma, projectForValue);
     if (!found) {
       res.status(400).json({ code: "INVALID_PROJECT", message: "projectFor must exist in inventory master data" });
       return;
@@ -2165,13 +2237,14 @@ router.post("/", requireAuth, requirePermission("inventory:manage"), auditMutati
           projectFor: String(req.body.projectFor ?? "MNTD"),
           lotNumber: stockItemData.lotNumber ?? null,
           expiryDate: stockItemData.expiryDate ?? null,
-          status: String(req.body.status ?? "APPROVED") as "APPROVED" | "PENDING" | "REJECTED",
-          remark: String(req.body.remark ?? req.body.note ?? "Opening stock"),
+          // Opening stock is always an approved receipt; the quantity is already on the shelf
+          status: "APPROVED",
+          remark: String(req.body.remark ?? req.body.note ?? "Opening stock").slice(0, 1000),
           occurredAt: parsedDateReceived ?? new Date(),
         },
       });
       return { createdItem, movement };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
 
     // Non-blocking Google Sheets sync in background
     GoogleSheetsSyncService.syncStockItem({
@@ -2199,7 +2272,11 @@ router.post("/", requireAuth, requirePermission("inventory:manage"), auditMutati
     });
 
     res.status(201).json(result.createdItem);
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.code === "P2002") {
+      res.status(409).json({ code: "SKU_EXISTS", message: "An item with this SKU already exists." });
+      return;
+    }
     logger.error(err);
     res.status(500).json({ code: "INTERNAL_ERROR" });
   }
@@ -2211,6 +2288,15 @@ router.post("/bulk-checkout", requireAuth, requirePermission("inventory:check-ou
     return res.status(400).json({ error: "Validation failed", details: parsed.error.flatten() });
   }
   const { items } = parsed.data;
+  if (items.length > 200) {
+    return res.status(400).json({ code: "VALIDATION_ERROR", error: "At most 200 items per check-out" });
+  }
+  for (const it of items) {
+    const proj = String(it.projectFor ?? "MNTD").trim() || "MNTD";
+    if (!(await projectExists(prisma, proj))) {
+      return res.status(400).json({ code: "INVALID_PROJECT", error: `Project "${proj}" is not recognized in master data or active projects.` });
+    }
+  }
 
   // Sort items by stockItemId to avoid database deadlock in concurrent transactions
   const sortedItems = [...items].sort((a, b) => {
@@ -2220,7 +2306,9 @@ router.post("/bulk-checkout", requireAuth, requirePermission("inventory:check-ou
   });
 
   try {
-    const results = await prisma.$transaction(async (tx) => {
+    // Row locks (SELECT ... FOR UPDATE) serialise access per item; READ COMMITTED + retry
+    // avoids the spurious serialization failures SERIALIZABLE produced under parallel use.
+    const results = await withTxRetry(() => prisma.$transaction(async (tx) => {
       const movementTx = tx as typeof tx & InventoryMovementPrisma;
       const updatedItems = [];
       const createdMovements = [];
@@ -2245,114 +2333,9 @@ router.post("/bulk-checkout", requireAuth, requirePermission("inventory:check-ou
           throw new Error(`INSUFFICIENT_STOCK:${existing.name}`);
         }
 
-        // 2. Strict Lot balance verification & FEFO auto-allocation
+        // 2. Lot allocation: requested lot or FEFO; never from expired lots
         const suppliedLot = toStringOrUndefined(cartItem.lotNumber) ?? null;
-        let finalLotNumber = suppliedLot;
-
-        if (suppliedLot) {
-          // Verify lot balance
-          const [lotCheckIns, lotCheckOuts, lotRecord] = await Promise.all([
-            tx.inventoryMovement.aggregate({
-              where: { stockItemId, lotNumber: suppliedLot, movementType: "CHECK_IN" },
-              _sum: { quantity: true },
-            }),
-            tx.inventoryMovement.aggregate({
-              where: {
-                stockItemId,
-                lotNumber: suppliedLot,
-                movementType: "CHECK_OUT",
-                status: { in: ["APPROVED", "PARTIAL"] },
-              },
-              _sum: { quantity: true },
-            }),
-            tx.inventoryMovement.findFirst({
-              where: { stockItemId, lotNumber: suppliedLot, movementType: "CHECK_IN" },
-              select: { expiryDate: true },
-              orderBy: { occurredAt: "desc" },
-            }),
-          ]);
-
-          const totalLotIn = lotCheckIns._sum.quantity || 0;
-          const totalLotOut = lotCheckOuts._sum.quantity || 0;
-          const availableLotBalance = totalLotIn - totalLotOut;
-
-          // If no check-ins exist for this lot, reject!
-          if (totalLotIn === 0) {
-            throw new Error(`UNKNOWN_LOT:${existing.name} (Lot "${suppliedLot}" has no check-in records)`);
-          }
-
-          // If requested quantity exceeds remaining lot balance, reject!
-          if (quantity > availableLotBalance) {
-            throw new Error(`INSUFFICIENT_LOT_BALANCE:${existing.name} (Lot "${suppliedLot}" available: ${availableLotBalance}, requested: ${quantity})`);
-          }
-
-          // If lot is expired, reject!
-          if (lotRecord?.expiryDate && lotRecord.expiryDate < new Date()) {
-            throw new Error(`EXPIRED_LOT:${existing.name} (Lot "${suppliedLot}" expired on ${lotRecord.expiryDate.toISOString().slice(0, 10)})`);
-          }
-
-          finalLotNumber = suppliedLot;
-        } else {
-          // FEFO auto-selection: find check-in lots with active (unexpired) expiry dates ordered by expiryDate ASC
-          const now = new Date();
-          const checkInLots = await tx.inventoryMovement.findMany({
-            where: {
-              stockItemId,
-              movementType: "CHECK_IN",
-              lotNumber: { not: null },
-              OR: [
-                { expiryDate: null },
-                { expiryDate: { gt: now } },
-              ],
-            },
-            select: { lotNumber: true, expiryDate: true },
-            orderBy: [{ expiryDate: "asc" }, { occurredAt: "asc" }],
-          });
-
-          // Unique candidate lots preserving FEFO order
-          const distinctLots: Array<{ lotNumber: string; expiryDate: Date | null }> = [];
-          const seen = new Set<string>();
-          for (const item of checkInLots) {
-            if (item.lotNumber && !seen.has(item.lotNumber)) {
-              seen.add(item.lotNumber);
-              distinctLots.push({ lotNumber: item.lotNumber, expiryDate: item.expiryDate });
-            }
-          }
-
-          let fefoLotSelected: string | null = null;
-          for (const cand of distinctLots) {
-            const [candIn, candOut] = await Promise.all([
-              tx.inventoryMovement.aggregate({
-                where: { stockItemId, lotNumber: cand.lotNumber, movementType: "CHECK_IN" },
-                _sum: { quantity: true },
-              }),
-              tx.inventoryMovement.aggregate({
-                where: {
-                  stockItemId,
-                  lotNumber: cand.lotNumber,
-                  movementType: "CHECK_OUT",
-                  status: { in: ["APPROVED", "PARTIAL"] },
-                },
-                _sum: { quantity: true },
-              }),
-            ]);
-            const lotBalance = (candIn._sum.quantity || 0) - (candOut._sum.quantity || 0);
-            if (lotBalance >= quantity) {
-              fefoLotSelected = cand.lotNumber;
-              break;
-            }
-          }
-
-          if (distinctLots.length > 0 && !fefoLotSelected) {
-            throw new Error(`INSUFFICIENT_UNEXPIRED_LOT_BALANCE:${existing.name} (No single unexpired lot has sufficient balance of ${quantity} units)`);
-          }
-
-          if (!fefoLotSelected && existing.expiryDate && existing.expiryDate < now) {
-            throw new Error(`EXPIRED_ITEM:${existing.name} (Item stock expired on ${existing.expiryDate.toISOString().slice(0, 10)})`);
-          }
-
-          finalLotNumber = fefoLotSelected || existing.lotNumber || null;
-        }
+        const allocations = await allocateLots(tx, existing, quantity, suppliedLot, { allowSplit: true });
 
         // 3. Atomic conditional decrement on StockItem:
         const updateResult = await tx.stockItem.updateMany({
@@ -2380,25 +2363,32 @@ router.post("/bulk-checkout", requireAuth, requirePermission("inventory:check-ou
         });
 
         const checkoutUnit = toStringOrUndefined(cartItem.unit) ?? existing.unit ?? "units";
-        const movement = await movementTx.inventoryMovement.create({
-          data: {
-            stockItemId: updated.id,
-            movementType: "CHECK_OUT",
-            quantity: quantity,
-            unit: checkoutUnit,
-            requestedBy: req.user?.email ?? null,
-            destination: String(projectFor ?? "MNTD"),
-            recipient: String(staffName ?? "").trim() || null,
-            projectFor: String(projectFor ?? "MNTD"),
-            lotNumber: finalLotNumber || existing.lotNumber || null,
-            status: "APPROVED",
-            remark: String(remark ?? "Bulk checkout"),
-            occurredAt: new Date(),
-          },
-        });
+        const baseRemark = String(remark ?? "Bulk checkout").slice(0, 900);
+        // One movement per lot actually issued, so each lot's ledger balance stays correct
+        for (const allocation of allocations) {
+          const movement = await movementTx.inventoryMovement.create({
+            data: {
+              stockItemId: updated.id,
+              movementType: "CHECK_OUT",
+              quantity: allocation.quantity,
+              unit: checkoutUnit,
+              requestedBy: req.user?.email ?? null,
+              destination: String(projectFor ?? "MNTD"),
+              recipient: String(staffName ?? "").trim() || null,
+              projectFor: String(projectFor ?? "MNTD"),
+              lotNumber: allocation.lotNumber,
+              expiryDate: allocation.expiryDate,
+              status: "APPROVED",
+              remark: allocations.length > 1
+                ? `${baseRemark} [Split ${allocation.quantity} of ${quantity} from ${allocation.lotNumber ? `lot ${allocation.lotNumber}` : "untagged stock"}]`
+                : baseRemark,
+              occurredAt: new Date(),
+            },
+          });
+          createdMovements.push({ ...movement, stockItem: updated });
+        }
 
         updatedItems.push(updated);
-        createdMovements.push({ ...movement, stockItem: updated });
       }
 
       // Durable atomic transaction audit log
@@ -2422,7 +2412,7 @@ router.post("/bulk-checkout", requireAuth, requirePermission("inventory:check-ou
       });
 
       return { updatedItems, createdMovements };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 30000 }));
 
     // Sync to Google Sheets asynchronously in background
     results.createdMovements.forEach((mov) => {
@@ -2454,17 +2444,11 @@ router.post("/bulk-checkout", requireAuth, requirePermission("inventory:check-ou
 
     res.json({ success: true, updatedItems: results.updatedItems });
   } catch (error: any) {
-    logger.error(error);
     const message = error.message || "";
-    if (message.startsWith("UNKNOWN_LOT:")) {
-      return res.status(400).json({ code: "UNKNOWN_LOT", error: message.replace("UNKNOWN_LOT:", "Unknown lot: ") });
+    if (sendStockError(res, error)) {
+      return;
     }
-    if (message.startsWith("INSUFFICIENT_LOT_BALANCE:")) {
-      return res.status(400).json({ code: "INSUFFICIENT_LOT_BALANCE", error: message.replace("INSUFFICIENT_LOT_BALANCE:", "Insufficient lot balance: ") });
-    }
-    if (message.startsWith("INSUFFICIENT_STOCK:")) {
-      return res.status(400).json({ error: `Insufficient stock for ${message.split(":")[1]}.` });
-    }
+    logger.error(error);
     if (message.startsWith("ITEM_NOT_FOUND:")) {
       return res.status(404).json({ error: "One or more items in the batch could not be found." });
     }
@@ -2479,9 +2463,27 @@ router.post("/bulk-checkin", requireAuth, requirePermission("inventory:check-in"
     return;
   }
   const { items } = parsed.data;
+  if (items.length > 200) {
+    res.status(400).json({ code: "VALIDATION_ERROR", error: "At most 200 items per check-in" });
+    return;
+  }
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  for (const it of items) {
+    const exp = toDateOrUndefined(it.expiryDate);
+    if (exp && exp < today) {
+      res.status(400).json({ code: "EXPIRED_ON_RECEIPT", error: `Expiry date ${exp.toISOString().slice(0, 10)} is in the past. Expired stock must not be received into usable inventory.` });
+      return;
+    }
+    const received = toDateOrUndefined(it.dateReceived);
+    if (received && received.getTime() > Date.now() + 24 * 3600 * 1000) {
+      res.status(400).json({ code: "VALIDATION_ERROR", error: "Date received cannot be in the future." });
+      return;
+    }
+  }
 
   try {
-    const results = await prisma.$transaction(async (tx) => {
+    const results = await withTxRetry(() => prisma.$transaction(async (tx) => {
       const movementTx = tx as typeof tx & InventoryMovementPrisma;
       const batchId = randomUUID();
       const updatedItems = [];
@@ -2494,8 +2496,7 @@ router.post("/bulk-checkin", requireAuth, requirePermission("inventory:check-in"
         }
 
         const projectFor = toStringOrUndefined(cartItem.projectFor) ?? "MNTD";
-        const foundProject = await tx.inventoryMasterData.findFirst({ where: { project: projectFor } });
-        if (!foundProject) {
+        if (!(await projectExists(tx, projectFor))) {
           throw new Error("INVALID_PROJECT");
         }
 
@@ -2518,7 +2519,9 @@ router.post("/bulk-checkin", requireAuth, requirePermission("inventory:check-in"
             throw new Error("INVALID_QUANTITY");
           }
 
-          const existing = await tx.stockItem.findUnique({ where: { id: stockItemId } });
+          // Lock the row so concurrent check-ins/check-outs cannot overwrite each other
+          const lockedRows = await tx.$queryRaw<any[]>(Prisma.sql`SELECT * FROM "StockItem" WHERE id = ${stockItemId} FOR UPDATE`);
+          const existing = lockedRows[0];
           if (!existing) {
             throw new Error(`ITEM_NOT_FOUND:${stockItemId}`);
           }
@@ -2554,10 +2557,16 @@ router.post("/bulk-checkin", requireAuth, requirePermission("inventory:check-in"
           const settleLoanId = toStringOrUndefined(cartItem.settleLoanId);
 
           if (settleLoanId) {
-            const foundLoan = await tx.projectLoan.findUnique({
-              where: { id: settleLoanId },
-            });
-            if (foundLoan && foundLoan.status === "APPROVED") {
+            // Lock the loan row so two concurrent check-ins cannot both settle the same balance
+            const lockedLoans = await tx.$queryRaw<any[]>(
+              Prisma.sql`SELECT * FROM "ProjectLoan" WHERE id = ${settleLoanId} FOR UPDATE`
+            );
+            const foundLoan = lockedLoans[0] as
+              | { id: string; loanCode: string; status: string; stockItemId: string; borrowerProject: string; lenderProject: string;
+                  approvedQuantity: number | null; requestedQuantity: number; returnedQuantity: number | null; returnNotes: string | null }
+              | undefined;
+            if (foundLoan && foundLoan.status === "APPROVED" && foundLoan.stockItemId === stockItemId
+              && foundLoan.borrowerProject.trim().toLowerCase() === projectFor.trim().toLowerCase()) {
               const approvedTotal = foundLoan.approvedQuantity || foundLoan.requestedQuantity;
               const alreadyReturned = foundLoan.returnedQuantity || 0;
               const remainingOwed = Math.max(0, approvedTotal - alreadyReturned);
@@ -2775,7 +2784,7 @@ router.post("/bulk-checkin", requireAuth, requirePermission("inventory:check-in"
       });
 
       return { updatedItems, createdMovements };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 30000 }));
 
     results.createdMovements.forEach((mov) => {
       GoogleSheetsSyncService.syncStockItem({
@@ -2810,27 +2819,6 @@ router.post("/bulk-checkin", requireAuth, requirePermission("inventory:check-in"
       });
     });
 
-    createAuditEntry({
-      userId: req.user?.id,
-      entityType: "InventoryMovement",
-      entityId: results.createdMovements[0]?.id || "bulk-checkin",
-      action: "CREATE",
-      afterJson: {
-        operation: "BULK_CHECKIN",
-        itemCount: results.createdMovements.length,
-        items: items.map((it) => ({
-          mode: it.mode,
-          stockItemId: it.stockItemId,
-          sku: it.sku,
-          name: it.name,
-          quantity: it.quantity,
-          projectFor: it.projectFor,
-        })),
-      },
-      ip: req.ip,
-      userAgent: req.get("user-agent"),
-    });
-
     res.json({ success: true, updatedItems: results.updatedItems });
   } catch (error: any) {
     logger.error(error);
@@ -2856,41 +2844,30 @@ router.post("/bulk-checkin", requireAuth, requirePermission("inventory:check-in"
     if (message.startsWith("SKU_ALREADY_EXISTS:")) {
       return res.status(400).json({ error: `SKU '${message.split(":")[1]}' already exists.` });
     }
+    if (sendStockError(res, error)) {
+      return;
+    }
     res.status(500).json({ error: "Bulk check-in transaction failed." });
   }
 });
 
 router.patch("/:id", requireAuth, requirePermission("inventory:manage"), auditMutation("StockItem", "UPDATE"), async (req, res) => {
-  // Enforce role-based access for administrative updates
-  const isAdmin = req.user?.roles.some(r => r === Role.ADMIN || r === Role.RESEARCH_ADMIN) ?? false;
-  if (!isAdmin) {
-    // Non-admins may NOT change quantity via PATCH at all.
-    // All stock reductions must route through /bulk-checkout or /requests.
-    // All stock additions must route through /bulk-checkin.
-    if (req.body.quantity !== undefined) {
+  // Item details (name, SKU, category, unit, threshold, lot, expiry) may be corrected by
+  // anyone holding inventory:manage (Admins, Research Admins, "Inventory Manager" / "Master Data" rights).
+  // Direct quantity corrections bypass the check-in / check-out workflow, so they are restricted
+  // to Admin / Research Admin roles and always require a documented reason.
+  const isAdmin = ((req.user?.roles.some(r => r === Role.ADMIN || r === Role.RESEARCH_ADMIN) ?? false) || (req.user?.permissions ?? []).includes("admin:all")) && !isInventoryViewOnly(req.user);
+  if (req.body.quantity !== undefined) {
+    if (!isAdmin) {
       res.status(403).json({
         code: "FORBIDDEN",
-        message: "Quantity changes must be submitted through the Check-Out or Request workflow. Direct quantity edits are restricted to administrators.",
+        message: "Quantity changes must be submitted through the Check-In, Check-Out or Request workflow. Direct quantity corrections are restricted to administrators.",
       });
       return;
     }
-
-    // Non-admins may NOT modify structural / administrative metadata.
-    const hasMetadataChanges =
-      req.body.sku !== undefined ||
-      req.body.name !== undefined ||
-      req.body.category !== undefined ||
-      req.body.unit !== undefined ||
-      req.body.minThreshold !== undefined ||
-      req.body.lotNumber !== undefined ||
-      req.body.barcode !== undefined ||
-      req.body.sourceCode !== undefined;
-
-    if (hasMetadataChanges) {
-      res.status(403).json({
-        code: "FORBIDDEN",
-        message: "Insufficient permissions for administrative modifications.",
-      });
+    const reason = toStringOrUndefined(req.body.remark) ?? toStringOrUndefined(req.body.note) ?? toStringOrUndefined(req.body.reason);
+    if (!reason || reason.length < 5) {
+      res.status(400).json({ code: "REASON_REQUIRED", message: "A reason (at least 5 characters) is required for a direct stock quantity correction." });
       return;
     }
   }
@@ -2898,7 +2875,8 @@ router.patch("/:id", requireAuth, requirePermission("inventory:manage"), auditMu
   try {
     const result = await prisma.$transaction(async (tx) => {
       const movementTx = tx as typeof tx & InventoryMovementPrisma;
-      const existing = await tx.stockItem.findUnique({ where: { id: req.params.id } });
+      const lockedRows = await tx.$queryRaw<any[]>(Prisma.sql`SELECT * FROM "StockItem" WHERE id = ${req.params.id} FOR UPDATE`);
+      const existing = lockedRows[0];
       if (!existing) {
         return null;
       }
@@ -2927,8 +2905,7 @@ router.patch("/:id", requireAuth, requirePermission("inventory:manage"), auditMu
       // If projectFor provided, validate it exists in master-data
       const projectForProvided = toStringOrUndefined(req.body.projectFor);
       if (projectForProvided) {
-        const foundProject = await tx.inventoryMasterData.findFirst({ where: { project: projectForProvided } });
-        if (!foundProject) {
+        if (!(await projectExists(tx, projectForProvided))) {
           throw new Error("INVALID_PROJECT");
         }
       }
@@ -2960,14 +2937,14 @@ router.patch("/:id", requireAuth, requirePermission("inventory:manage"), auditMu
             recipient: String(req.body.recipient ?? "").trim() || null,
             projectFor: String(req.body.projectFor ?? "MNTD"),
             status: "APPROVED",
-            remark: String(req.body.remark ?? req.body.note ?? (difference > 0 ? "Stock increased" : "Stock decreased")),
+            remark: `Stock correction by administrator: ${String(req.body.remark ?? req.body.note ?? req.body.reason ?? "").slice(0, 900)}`,
             occurredAt: toDateOrUndefined(req.body.dateReceived ?? req.body.dateFiled) ?? new Date(),
           },
         });
       }
 
       return { updated, createdMovement };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
 
     if (!result) {
       res.status(404).json({ code: "NOT_FOUND" });
@@ -3002,9 +2979,13 @@ router.patch("/:id", requireAuth, requirePermission("inventory:manage"), auditMu
     }
 
     res.json(result.updated);
-  } catch (error) {
+  } catch (error: any) {
     if (error instanceof Error && error.message === "INVALID_PROJECT") {
       res.status(400).json({ code: "INVALID_PROJECT", message: "projectFor must exist in inventory master data" });
+      return;
+    }
+    if (error?.code === "P2002") {
+      res.status(409).json({ code: "SKU_EXISTS", message: "Another item already uses this SKU." });
       return;
     }
     logger.error(error);
@@ -3013,6 +2994,11 @@ router.patch("/:id", requireAuth, requirePermission("inventory:manage"), auditMu
 });
 
 router.delete("/:id", requireAuth, requirePermission("inventory:manage"), auditMutation("StockItem", "DELETE"), async (req, res) => {
+  const target = await prisma.stockItem.findUnique({ where: { id: req.params.id }, select: { id: true } });
+  if (!target) {
+    res.status(404).json({ code: "NOT_FOUND", message: "Stock item not found" });
+    return;
+  }
   const movementCount = await prisma.inventoryMovement.count({
     where: { stockItemId: req.params.id },
   });
@@ -3026,7 +3012,7 @@ router.delete("/:id", requireAuth, requirePermission("inventory:manage"), auditM
   }
 
   await prisma.stockItem.delete({ where: { id: req.params.id } });
-  res.json({ ok: true });
+  res.json({ ok: true, id: req.params.id });
 });
 
 export default router;

@@ -3,7 +3,9 @@ import { DOMAIN_CATALOG } from "@roms/shared";
 export const ROLE_SEEDS: Record<string, Record<string, string[]>> = {
   LAB_SCIENTIST: {
     biospecimen: ["Dashboard", "Sample Collection", "Processing"],
-    inventory: ["Dashboard", "Current Inventory", "Check In", "Check Out", "Request/s", "Approved Requests"],
+    // Must match the API role matrix (packages/shared/src/permissions.ts): read + request only.
+    // Check In / Check Out / Approved Requests are granted per person on the User Rights page.
+    inventory: ["Dashboard", "Current Inventory", "Request/s"],
     "reagent-inventory": ["Dashboard", "Current Inventory", "Check In", "Check Out", "Request/s"],
     "lab-workflow": ["Dashboard", "Protocols", "Experiments"],
     "data-management": ["Dashboard"],
@@ -30,7 +32,8 @@ export const ROLE_SEEDS: Record<string, Record<string, string[]>> = {
   },
   PRINCIPAL_INVESTIGATOR: {
     biospecimen: ["Dashboard", "Retrieval"],
-    inventory: ["Dashboard"],
+    // PIs approve their projects' requests and loans (API: inventory:approve), which is done on the Inventory Manager tab
+    inventory: ["Dashboard", "Current Inventory", "Inventory Manager"],
     "reagent-inventory": ["Dashboard", "Current Inventory", "Request/s", "Manage Requests", "Approved Requests"],
     qms: ["Dashboard", "Authorizer", "Audits"],
     "lab-workflow": ["Dashboard", "Runs"],

@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from "react";
+import { sanitizeHtml } from "../../../utils/sanitizeHtml";
 import logoAhri from "../../../assets/logo_ahri.png";
 import { useAuth } from "../../../auth/useAuth";
 
@@ -33,9 +34,9 @@ interface QMSReviewerViewProps {
 const formatRichTextLocal = (text: string) => {
   if (!text) return "N/A";
   if (!/<[a-z][\s\S]*>/i.test(text)) {
-    return text.replace(/\n/g, "<br/>");
+    return sanitizeHtml(text.replace(/\n/g, "<br/>"));
   }
-  return text;
+  return sanitizeHtml(text);
 };
 
 const getReviewSections = (sopType: string, details: any) => {

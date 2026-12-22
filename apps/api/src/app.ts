@@ -1,3 +1,4 @@
+import "./utils/asyncErrors";
 import express from "express";
 import helmet from "helmet";
 import cors from "cors";
@@ -95,9 +96,42 @@ export async function buildApp() {
   );
 
   // ─── Error handler ────────────────────────────────────────────────────────
-  app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    logger.error(err);
-    res.status(500).json({ code: "INTERNAL_ERROR", message: err.message });
+  app.use((err: any, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    if (res.headersSent) return;
+    const prismaCode: string | undefined = err?.code;
+    const name: string = err?.constructor?.name || err?.name || "";
+
+    // Malformed JSON bodies / oversized payloads from body-parser
+    if (typeof err?.status === "number" && err.status >= 400 && err.status < 500) {
+      res.status(err.status).json({ code: "BAD_REQUEST", message: err.type === "entity.too.large" ? "Request body too large" : "Malformed request" });
+      return;
+    }
+    if (name === "PrismaClientValidationError") {
+      res.status(400).json({ code: "VALIDATION_ERROR", message: "Invalid request parameters" });
+      return;
+    }
+    if (prismaCode === "P2025") {
+      res.status(404).json({ code: "NOT_FOUND", message: "Record not found" });
+      return;
+    }
+    if (prismaCode === "P2002") {
+      res.status(409).json({ code: "CONFLICT", message: "A record with the same unique value already exists" });
+      return;
+    }
+    if (prismaCode === "P2034") {
+      res.status(409).json({ code: "RETRY", message: "The record was changed by another user at the same time. Please try again." });
+      return;
+    }
+    if (prismaCode === "P2010" && /22023|22P02|invalid input/i.test(String(err?.message))) {
+      res.status(400).json({ code: "VALIDATION_ERROR", message: "Invalid request parameters" });
+      return;
+    }
+
+    logger.error({ err, method: req.method, url: req.originalUrl, userId: req.user?.id }, "Unhandled request error");
+    res.status(500).json({
+      code: "INTERNAL_ERROR",
+      message: env.NODE_ENV === "production" ? "An unexpected error occurred" : err?.message,
+    });
   });
 
   return { app, httpServer };

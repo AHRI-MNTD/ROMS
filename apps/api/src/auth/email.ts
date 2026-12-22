@@ -2,6 +2,16 @@ import nodemailer from "nodemailer";
 import { env } from "../env";
 import { logger } from "../utils/logger";
 
+/** Escape user-controlled text before putting it into HTML email bodies. */
+function esc(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 export async function sendVerificationEmail(email: string, code: string) {
   const host = env.SMTP_HOST || "smtp.gmail.com";
   const port = env.SMTP_PORT || 587;
@@ -96,9 +106,9 @@ export async function sendApprovedRequestsNotificationEmail(
       .map(
         (it) => `
         <tr>
-          <td style="padding: 8px; border-bottom: 1px solid #e5e7eb;">${it.name}</td>
-          <td style="padding: 8px; border-bottom: 1px solid #e5e7eb; font-weight: bold; color: #166534;">${it.quantity} ${it.unit ?? "units"}</td>
-          <td style="padding: 8px; border-bottom: 1px solid #e5e7eb; font-weight: bold; color: #0d9488;">${it.status}</td>
+          <td style="padding: 8px; border-bottom: 1px solid #e5e7eb;">${esc(it.name)}</td>
+          <td style="padding: 8px; border-bottom: 1px solid #e5e7eb; font-weight: bold; color: #166534;">${esc(it.quantity)} ${esc(it.unit ?? "units")}</td>
+          <td style="padding: 8px; border-bottom: 1px solid #e5e7eb; font-weight: bold; color: #0d9488;">${esc(it.status)}</td>
         </tr>
       `
       )
@@ -107,18 +117,18 @@ export async function sendApprovedRequestsNotificationEmail(
     const mailOptions = {
       from,
       to: recipientEmail,
-      subject: `[ROMS] Approved Material Requests - ${details.project}`,
+      subject: `[ROMS] Approved Material Requests - ${String(details.project).replace(/[\r\n]/g, " ").slice(0, 100)}`,
       text: `Manager ${details.managerName} approved material request(s) for project ${details.project}.\nRequested By: ${details.requestedBy}\n\nPlease check the Approved Requests page in ROMS.`,
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e5e7eb; border-radius: 8px;">
           <h2 style="color: #0d9488; margin-bottom: 12px;">✅ Material Requisition Approved</h2>
           <p style="color: #374151; font-size: 14px; margin-bottom: 16px;">
-            Manager <strong>${details.managerName}</strong> has approved inventory material request(s) for project <strong>${details.project}</strong>.
+            Manager <strong>${esc(details.managerName)}</strong> has approved inventory material request(s) for project <strong>${esc(details.project)}</strong>.
           </p>
           <div style="background-color: #f9fafb; padding: 12px; border-radius: 6px; margin-bottom: 16px; font-size: 13px;">
-            <div><strong>Requested By:</strong> ${details.requestedBy}</div>
-            ${details.requestedFor ? `<div><strong>Requested For:</strong> ${details.requestedFor}</div>` : ""}
-            <div><strong>Project:</strong> ${details.project}</div>
+            <div><strong>Requested By:</strong> ${esc(details.requestedBy)}</div>
+            ${details.requestedFor ? `<div><strong>Requested For:</strong> ${esc(details.requestedFor)}</div>` : ""}
+            <div><strong>Project:</strong> ${esc(details.project)}</div>
           </div>
           <table style="width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 20px;">
             <thead>

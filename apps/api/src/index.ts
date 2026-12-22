@@ -1,5 +1,7 @@
+import cluster from "node:cluster";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { startClusterRelay } from "./utils/clusterBus";
 
 function loadEnvFile(filePath: string) {
   if (!existsSync(filePath)) {
@@ -50,8 +52,26 @@ async function start() {
   });
 }
 
-// Trigger hot reload for env updates
-start().catch((err) => {
-  console.error("Fatal startup error:", err);
-  process.exit(1);
+// A single failed request must never take the whole API down for every user.
+process.on("unhandledRejection", (reason) => {
+  console.error(JSON.stringify({ level: 50, msg: "Unhandled promise rejection (process kept alive)", reason: String((reason as Error)?.stack || reason) }));
 });
+
+// Optional multi-process mode: API_WORKERS=N forks N workers sharing the port,
+// so CPU-heavy requests (analytics, exports) do not block everyone else.
+const workerCount = Math.max(1, Math.min(32, parseInt(process.env.API_WORKERS || "1", 10) || 1));
+
+if (workerCount > 1 && cluster.isPrimary) {
+  console.log(JSON.stringify({ level: 30, msg: `ROMS API primary ${process.pid} starting ${workerCount} workers` }));
+  startClusterRelay();
+  for (let i = 0; i < workerCount; i++) cluster.fork();
+  cluster.on("exit", (worker, code, signal) => {
+    console.error(JSON.stringify({ level: 50, msg: `API worker ${worker.process.pid} exited (${signal || code}); restarting` }));
+    setTimeout(() => cluster.fork(), 1000);
+  });
+} else {
+  start().catch((err) => {
+    console.error("Fatal startup error:", err);
+    process.exit(1);
+  });
+}

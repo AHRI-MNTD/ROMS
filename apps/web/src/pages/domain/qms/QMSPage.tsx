@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from "react";
+import { sanitizeHtml } from "../../../utils/sanitizeHtml";
 import { createPortal } from "react-dom";
 import { useNavigate, useLocation } from "react-router-dom";
 import { fetchSOPs, fetchAllUsers, createSOP, updateSOP, deleteSOP } from "../../../api/domains";
@@ -57,9 +58,9 @@ const METHOD_FAMILY_OPTIONS = [
 const formatRichText = (htmlOrText: string) => {
   if (!htmlOrText) return "";
   if (!/<[a-z][\s\S]*>/i.test(htmlOrText)) {
-    return htmlOrText.replace(/\n/g, "<br/>");
+    return sanitizeHtml(htmlOrText.replace(/\n/g, "<br/>"));
   }
-  return htmlOrText;
+  return sanitizeHtml(htmlOrText);
 };
 
 const getStatusColors = (status: string) => {

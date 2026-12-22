@@ -4,7 +4,7 @@ import { randomInt } from "crypto";
 import prisma from "@roms/db";
 import { LoginSchema, Role } from "@roms/shared";
 import { signAccessToken, signRefreshToken, verifyToken } from "./jwt";
-import { requireAuth, createRateLimiter } from "./auth.middleware";
+import { requireAuth, createRateLimiter, invalidateIdentityCache } from "./auth.middleware";
 import { logger } from "../utils/logger";
 import { OAuth2Client } from "google-auth-library";
 import { env } from "../env";
@@ -25,6 +25,18 @@ router.post("/register", authRateLimiter, async (req: Request, res: Response) =>
   const { email, password, displayName } = req.body;
   if (!email || !password || !displayName) {
     res.status(400).json({ code: "VALIDATION_ERROR", message: "Email, password, and display name are required" });
+    return;
+  }
+  if (typeof email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+    res.status(400).json({ code: "VALIDATION_ERROR", message: "A valid email address is required" });
+    return;
+  }
+  if (typeof password !== "string" || password.length < 8 || !/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) {
+    res.status(400).json({ code: "WEAK_PASSWORD", message: "Password must be at least 8 characters and contain letters and numbers" });
+    return;
+  }
+  if (typeof displayName !== "string" || displayName.trim().length < 2 || displayName.trim().length > 100) {
+    res.status(400).json({ code: "VALIDATION_ERROR", message: "Display name must be 2-100 characters" });
     return;
   }
 
@@ -386,17 +398,37 @@ router.patch("/users/:id/roles", requireAuth, async (req: Request, res: Response
     return;
   }
 
+  if (!roles.every((r: unknown) => typeof r === "string") || (Array.isArray(permissions) && !permissions.every((p: unknown) => typeof p === "string"))) {
+    res.status(400).json({ code: "VALIDATION_ERROR", message: "roles and permissions must be arrays of strings" });
+    return;
+  }
+
   const updateData: any = { roles };
   if (Array.isArray(permissions)) {
     updateData.permissions = permissions;
   }
 
   try {
+    // Only a full Admin may change another Admin's account
+    if (!req.user?.roles.includes(Role.ADMIN)) {
+      const target = await prisma.user.findUnique({ where: { id: req.params.id }, select: { roles: true, permissions: true } });
+      if (!target) {
+        res.status(404).json({ code: "NOT_FOUND", message: "User not found" });
+        return;
+      }
+      if (target.roles.includes(Role.ADMIN) || target.permissions.includes("admin:all")) {
+        res.status(403).json({ code: "FORBIDDEN", message: "Only full Admins can modify an Admin account" });
+        return;
+      }
+    }
+
     const updated = await prisma.user.update({
       where: { id: req.params.id },
       data: updateData,
       select: { id: true, email: true, displayName: true, roles: true, permissions: true }
     });
+    invalidateIdentityCache(updated.id);
+    logger.info({ actor: req.user?.id, target: updated.id, roles: updated.roles, permissions: updated.permissions }, "User roles/permissions updated");
     res.json(updated);
   } catch (err) {
     logger.error(err, "Update roles error");
@@ -405,7 +437,7 @@ router.patch("/users/:id/roles", requireAuth, async (req: Request, res: Response
 });
 
 // POST /auth/change-password
-router.post("/change-password", requireAuth, async (req: Request, res: Response) => {
+router.post("/change-password", authRateLimiter, requireAuth, async (req: Request, res: Response) => {
   const { currentPassword, newPassword } = req.body;
 
   if (!currentPassword || !newPassword) {
@@ -413,8 +445,8 @@ router.post("/change-password", requireAuth, async (req: Request, res: Response)
     return;
   }
 
-  if (newPassword.length < 8) {
-    res.status(400).json({ code: "VALIDATION_ERROR", message: "New password must be at least 8 characters long" });
+  if (typeof newPassword !== "string" || newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+    res.status(400).json({ code: "VALIDATION_ERROR", message: "New password must be at least 8 characters and contain letters and numbers" });
     return;
   }
 
