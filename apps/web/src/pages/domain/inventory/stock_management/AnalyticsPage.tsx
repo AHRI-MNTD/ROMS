@@ -1,340 +1,339 @@
-import React from "react";
-import { createPortal } from "react-dom";
+import React, { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "../../../../api/client";
-import logoAhri from "../../../../assets/logo_ahri.png";
+import {
+  AnalyticsResponse,
+  AnalyticsTabKey,
+  escapeCsvCell,
+  formatDateTime,
+  formatMoney,
+  formatNumber,
+  formatRelativeTime,
+  formatShortDate,
+  percentage,
+} from "./analytics/analyticsTypes";
+import {
+  CategoryMixBars,
+  HealthDonutChart,
+  MovementTrendChart,
+} from "./analytics/AnalyticsCharts";
+import { AnalyticsPrintReport } from "./analytics/AnalyticsPrintReport";
 
-interface AnalyticsSummary {
-  totalItems: number;
-  totalQuantity: number;
-  totalCheckIn: number;
-  totalCheckOut: number;
-  lowStockItems: number;
-  outOfStockItems: number;
-  healthyItems: number;
-  atRiskItems: number;
-}
-
-interface AnalyticsCategory {
-  category: string;
-  count: number;
-  quantity: number;
-  checkOut: number;
-}
-
-interface AnalyticsMovementPoint {
-  key: string;
-  label: string;
-  checkIn: number;
-  checkOut: number;
-  stockRisk: number;
-}
-
-interface AnalyticsBarItem {
-  category: string;
-  quantity: number;
-}
-
-interface AnalyticsItem {
-  id?: string;
-  sku?: string;
-  sourceCode?: string;
-  name?: string;
-  category?: string;
-  quantity?: number;
-  minThreshold?: number;
-  checkInTotal?: number;
-  checkOutTotal?: number;
-}
-
-interface AnalyticsResponse {
-  summary: AnalyticsSummary;
-  categoryBreakdown: AnalyticsCategory[];
-  topDemandItems: AnalyticsItem[];
-  criticalItems: AnalyticsItem[];
-  expiringSoonItems?: (AnalyticsItem & { expiryDate?: string })[];
-  monthlyTrends: AnalyticsMovementPoint[];
-  usageRecords?: UsageRecord[];
-}
-
-interface UsageRecord {
-  id: string;
-  stockItemId: string;
-  itemName: string;
-  itemCode: string;
-  category: string;
-  quantity: number;
-  requestedBy: string;
-  projectFor: string;
-  status: string;
-  occurredAt: string;
-}
-
-function formatNumber(value: number) {
-  return new Intl.NumberFormat("en-US").format(value);
-}
-
-function formatPercent(value: number) {
-  return `${Math.round(value)}%`;
-}
-
-function percentage(value: number, total: number) {
-  if (!total) {
-    return 0;
-  }
-  return Math.round((value / total) * 100);
-}
-
-function getTrendPath(values: number[], width: number, height: number, padding = 20) {
-  if (values.length === 0) {
-    return "";
-  }
-
-  const maxValue = Math.max(...values, 1);
-  const chartWidth = width - padding * 2;
-  const chartHeight = height - padding * 2;
-  return values
-    .map((value, index) => {
-      const x = padding + (values.length === 1 ? chartWidth / 2 : (index / (values.length - 1)) * chartWidth);
-      const y = padding + chartHeight - (value / maxValue) * chartHeight;
-      return `${index === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(" ");
-}
-
-function SvgTrendChart({
-  points,
-  label,
-  color,
-  accent,
-}: {
-  points: AnalyticsMovementPoint[];
-  label: string;
-  color: string;
-  accent: string;
-}) {
-  const width = 720;
-  const height = 240;
-  const values = points.map((point) => point.checkOut);
-  const path = getTrendPath(values, width, height, 24);
-  const maxValue = Math.max(...values, 1);
-
-  return (
-    <div style={{ padding: 16, borderRadius: 16, border: "1px solid var(--color-divider)", background: "var(--color-surface)" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 10 }}>
-        <div>
-          <div style={{ fontSize: "var(--fs-xs)", textTransform: "uppercase", letterSpacing: "0.08em", color: accent, fontWeight: 800 }}>{label}</div>
-          <div style={{ fontSize: "var(--fs-sm)", color: "var(--color-text-muted)", marginTop: 4 }}>Monthly movement volume over the last six months.</div>
-        </div>
-        <div style={{ fontSize: "var(--fs-xs)", color: "var(--color-text-muted)" }}>Highest month: {formatNumber(maxValue)}</div>
-      </div>
-      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label} style={{ width: "100%", height: "auto", display: "block" }}>
-        <defs>
-          <linearGradient id={`trend-${label.replace(/\s+/g, "-").toLowerCase()}`} x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor={color} stopOpacity="0.26" />
-            <stop offset="100%" stopColor={color} stopOpacity="0.02" />
-          </linearGradient>
-        </defs>
-        {[0, 0.25, 0.5, 0.75, 1].map((tick) => {
-          const y = 24 + (height - 48) * tick;
-          return <line key={tick} x1="24" x2={width - 24} y1={y} y2={y} stroke="rgba(15, 23, 42, 0.08)" strokeDasharray="4 4" />;
-        })}
-        {points.map((point, index) => {
-          const x = 24 + (points.length === 1 ? (width - 48) / 2 : (index / Math.max(points.length - 1, 1)) * (width - 48));
-          return <line key={point.key} x1={x} x2={x} y1={24} y2={height - 24} stroke="rgba(15, 23, 42, 0.04)" />;
-        })}
-        {path && (
-          <>
-            <path d={`${path} L ${width - 24},${height - 24} L 24,${height - 24} Z`} fill={`url(#trend-${label.replace(/\s+/g, "-").toLowerCase()})`} />
-            <path d={path} fill="none" stroke={color} strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
-          </>
-        )}
-        {points.map((point, index) => {
-          const value = point.checkOut;
-          const x = 24 + (points.length === 1 ? (width - 48) / 2 : (index / Math.max(points.length - 1, 1)) * (width - 48));
-          const y = 24 + (height - 48) - (value / maxValue) * (height - 48);
-          return (
-            <g key={point.key}>
-              <circle cx={x} cy={y} r="5.5" fill="#fff" stroke={color} strokeWidth="3" />
-              <text x={x} y={height - 6} textAnchor="middle" fontSize="11" fill="var(--color-text-muted)">
-                {point.label}
-              </text>
-              <text x={x} y={y - 12} textAnchor="middle" fontSize="11" fontWeight="700" fill="var(--color-text)">
-                {formatNumber(value)}
-              </text>
-            </g>
-          );
-        })}
-      </svg>
-    </div>
-  );
-}
-
-function SvgBarChart({
-  title,
-  subtitle,
-  items,
-  valueKey,
-  color,
-  accent,
-}: {
-  title: string;
-  subtitle: string;
-  items: AnalyticsBarItem[];
-  valueKey: string;
-  color: string;
-  accent: string;
-}) {
-  const width = 720;
-  const rowHeight = 44;
-  const height = Math.max(180, items.length * rowHeight + 56);
-  const maxValue = Math.max(...items.map((item) => Number(item[valueKey as keyof AnalyticsBarItem] ?? 0)), 1);
-
-  return (
-    <div style={{ padding: 16, borderRadius: 16, border: "1px solid var(--color-divider)", background: "var(--color-surface)" }}>
-      <div style={{ marginBottom: 10 }}>
-        <div style={{ fontSize: "var(--fs-xs)", textTransform: "uppercase", letterSpacing: "0.08em", color: accent, fontWeight: 800 }}>{title}</div>
-        <div style={{ fontSize: "var(--fs-sm)", color: "var(--color-text-muted)", marginTop: 4 }}>{subtitle}</div>
-      </div>
-      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={title} style={{ width: "100%", height: "auto", display: "block" }}>
-        {items.map((item, index) => {
-          const value = Number(item[valueKey as keyof AnalyticsBarItem] ?? 0);
-          const barWidth = (value / maxValue) * (width - 220);
-          const y = 24 + index * rowHeight;
-          const label = String(item.category ?? "Item");
-          return (
-            <g key={`${label}-${index}`}>
-              <text x="0" y={y + 16} fontSize="12" fill="var(--color-text)" fontWeight="700">
-                {label}
-              </text>
-              <text x={180} y={y + 16} fontSize="11" fill="var(--color-text-muted)" textAnchor="end">
-                {formatNumber(value)}
-              </text>
-              <rect x="190" y={y} width={width - 220} height="18" rx="9" fill="rgba(15, 23, 42, 0.08)" />
-              <rect x="190" y={y} width={Math.max(4, barWidth)} height="18" rx="9" fill={index % 2 === 0 ? color : accent} />
-            </g>
-          );
-        })}
-      </svg>
-    </div>
-  );
-}
+const TIME_HORIZONS: Array<{ value: string; label: string }> = [
+  { value: "30", label: "30D" },
+  { value: "90", label: "90D" },
+  { value: "180", label: "6M" },
+  { value: "365", label: "1Y" },
+  { value: "all", label: "All" },
+];
 
 export default function AnalyticsPage() {
-  const [isPrinting, setIsPrinting] = React.useState(false);
-  const { data, isLoading, error } = useQuery({
-    queryKey: ["inventory-analytics"],
+  const [isDarkMode, setIsDarkMode] = useState(() => {
+    if (typeof document === "undefined") return false;
+    return document.documentElement.getAttribute("data-theme") === "dark";
+  });
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const root = document.documentElement;
+    const sync = () => setIsDarkMode(root.getAttribute("data-theme") === "dark");
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => observer.disconnect();
+  }, []);
+
+  // Global Executive Scope Filters
+  const [selectedProject, setSelectedProject] = useState<string>("ALL");
+  const [selectedDays, setSelectedDays] = useState<string>("180");
+  const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
+  const [activeTab, setActiveTab] = useState<AnalyticsTabKey>("overview");
+  const [isPrinting, setIsPrinting] = useState(false);
+
+  // Local Feed & Risk Filters
+  const [movementSearch, setMovementSearch] = useState("");
+  const [movementTypeFilter, setMovementTypeFilter] = useState<"ALL" | "CHECK_IN" | "CHECK_OUT">("ALL");
+  const [movementStatusFilter, setMovementStatusFilter] = useState<string>("ALL");
+  const [expiryWindowFilter, setExpiryWindowFilter] = useState<"ALL" | "EXPIRED" | "0-30d" | "31-60d" | "61-90d">("ALL");
+  const [projectSortBy, setProjectSortBy] = useState<"periodCheckOut" | "netAvailable" | "atRiskItems" | "pendingRequests">("periodCheckOut");
+
+  const {
+    data,
+    isLoading,
+    isFetching,
+    error,
+    refetch,
+  } = useQuery({
+    queryKey: ["inventory-analytics-executive", selectedProject, selectedDays, selectedCategory],
     queryFn: async () => {
-      const response = await apiClient.get("/domains/inventory/analytics");
-      return response.data as AnalyticsResponse;
+      const resp = await apiClient.get("/domains/inventory/analytics", {
+        params: {
+          project: selectedProject !== "ALL" ? selectedProject : undefined,
+          category: selectedCategory !== "ALL" ? selectedCategory : undefined,
+          days: selectedDays,
+        },
+      });
+      return resp.data as AnalyticsResponse;
     },
+    refetchInterval: 30000,
+    staleTime: 10000,
   });
 
   const summary = data?.summary;
+  const availableProjects = data?.meta?.availableProjects ?? [];
+  const availableCategories = data?.meta?.availableCategories ?? [];
+  const insights = data?.insights ?? [];
+  const monthlyTrends = data?.monthlyTrends ?? [];
   const categoryBreakdown = data?.categoryBreakdown ?? [];
+  const projectMatrix = data?.projectMatrix ?? [];
+  const topProjects = data?.topProjects ?? [];
+  const topStaff = data?.topStaff ?? [];
   const topDemandItems = data?.topDemandItems ?? [];
   const criticalItems = data?.criticalItems ?? [];
   const expiringSoonItems = data?.expiringSoonItems ?? [];
-  const monthlyTrends = data?.monthlyTrends ?? [];
-  const usageRecords = data?.usageRecords ?? [];
+  const expiredItems = data?.expiredItems ?? [];
+  const pendingPipeline = data?.pendingPipeline ?? [];
+  const loanOverview = data?.loanOverview;
+  const liveMovements = data?.liveMovements ?? [];
 
-  const healthShare = React.useMemo(() => {
-    const total = summary ? summary.healthyItems + summary.lowStockItems + summary.outOfStockItems : 0;
-    return {
-      healthy: percentage(summary?.healthyItems ?? 0, total),
-      lowStock: percentage(summary?.lowStockItems ?? 0, total),
-      outOfStock: percentage(summary?.outOfStockItems ?? 0, total),
-    };
-  }, [summary]);
+  const executiveNarrative = useMemo(() => {
+    if (!summary) return "Synchronizing live inventory telemetry across projects.";
+    const scopeText =
+      selectedProject === "ALL"
+        ? "across all active projects"
+        : `within project ${selectedProject}`;
+    const horizonText = selectedDays === "all" ? "across all recorded history" : `over the last ${selectedDays} days`;
+    const flowVerb =
+      summary.netPeriodFlow >= 0
+        ? `a net stock build of +${formatNumber(summary.netPeriodFlow)} units`
+        : `a net drawdown of ${formatNumber(summary.netPeriodFlow)} units`;
+    const healthPct = percentage(summary.healthyItems, summary.totalItems || 1);
 
-  const riskTrendValues = monthlyTrends.map((point) => point.stockRisk);
-  const maxRisk = Math.max(...riskTrendValues, 1);
-  const maxCheckIn = Math.max(...monthlyTrends.map((point) => point.checkIn), 1);
-  const maxCheckOut = Math.max(...monthlyTrends.map((point) => point.checkOut), 1);
+    return `Tracking ${formatNumber(summary.totalItems)} SKUs (${formatNumber(summary.totalQuantity)} units on hand, ${healthPct}% healthy) ${scopeText}. ${horizonText.charAt(0).toUpperCase() + horizonText.slice(1)}, inflows reached ${formatNumber(summary.periodCheckIn)} units against ${formatNumber(summary.periodCheckOut)} units consumed (${flowVerb} at ${summary.avgDailyCheckOut} units/day). Currently ${formatNumber(summary.atRiskItems)} SKUs are below safe threshold, ${formatNumber(summary.pendingRequestsCount)} requisition batches await approval, and ${formatNumber(summary.activeLoansCount)} inter-project loans are active.`;
+  }, [summary, selectedProject, selectedDays]);
 
-  const executiveSummary = React.useMemo(() => {
-    if (!summary) {
-      return "No inventory records are available yet.";
-    }
+  const filteredLiveMovements = useMemo(() => {
+    const q = movementSearch.trim().toLowerCase();
+    return liveMovements.filter((m) => {
+      if (movementTypeFilter !== "ALL" && m.movementType !== movementTypeFilter) return false;
+      if (movementStatusFilter !== "ALL" && m.status !== movementStatusFilter) return false;
+      if (!q) return true;
+      return (
+        m.itemName.toLowerCase().includes(q) ||
+        m.itemCode.toLowerCase().includes(q) ||
+        m.projectFor.toLowerCase().includes(q) ||
+        m.requestedBy.toLowerCase().includes(q) ||
+        (m.lotNumber ?? "").toLowerCase().includes(q) ||
+        (m.remark ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [liveMovements, movementSearch, movementTypeFilter, movementStatusFilter]);
 
-    const movementTotal = summary.totalCheckIn + summary.totalCheckOut;
-    const demandShare = percentage(summary.totalCheckOut, movementTotal);
-    return [
-      `The inventory currently tracks ${formatNumber(summary.totalItems)} item records with ${formatNumber(summary.totalQuantity)} total units on hand.`,
-      `There are ${formatNumber(summary.atRiskItems)} items requiring attention (${formatNumber(summary.lowStockItems)} low stock and ${formatNumber(summary.outOfStockItems)} out of stock).`,
-      `Usage is active: ${formatNumber(summary.totalCheckOut)} units have been checked out, representing ${demandShare}% of total recorded movement.`,
-    ].join(" ");
-  }, [summary]);
+  const sortedProjectMatrix = useMemo(() => {
+    return [...projectMatrix].sort((a, b) => Number(b[projectSortBy] ?? 0) - Number(a[projectSortBy] ?? 0));
+  }, [projectMatrix, projectSortBy]);
 
-  const topProjects = React.useMemo(() => {
-    const grouped = new Map<string, number>();
-    for (const row of usageRecords) {
-      if (row.projectFor) {
-        grouped.set(row.projectFor, (grouped.get(row.projectFor) ?? 0) + Number(row.quantity ?? 0));
-      }
-    }
-    return [...grouped.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
-  }, [usageRecords]);
+  const combinedExpiryList = useMemo(() => {
+    const all = [...expiredItems, ...expiringSoonItems];
+    if (expiryWindowFilter === "ALL") return all;
+    return all.filter((i) => i.expiryWindow === expiryWindowFilter);
+  }, [expiredItems, expiringSoonItems, expiryWindowFilter]);
 
-  const topUsers = React.useMemo(() => {
-    const grouped = new Map<string, number>();
-    for (const row of usageRecords) {
-      if (row.requestedBy) {
-        grouped.set(row.requestedBy, (grouped.get(row.requestedBy) ?? 0) + Number(row.quantity ?? 0));
-      }
-    }
-    return [...grouped.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
-  }, [usageRecords]);
+  const hasActiveFilters = selectedProject !== "ALL" || selectedDays !== "180" || selectedCategory !== "ALL";
 
-  const printReport = () => {
+  const resetFilters = () => {
+    setSelectedProject("ALL");
+    setSelectedDays("180");
+    setSelectedCategory("ALL");
+  };
+
+  const handlePrint = () => {
+    const previousTitle = document.title;
+    const dateStr = new Date().toISOString().slice(0, 10);
+    document.title = `${dateStr} Inventory Report`;
     setIsPrinting(true);
     setTimeout(() => {
       window.print();
+      window.setTimeout(() => {
+        document.title = previousTitle;
+      }, 1500);
       setIsPrinting(false);
     }, 150);
   };
 
-  const pageChromeStyle: React.CSSProperties = {
-    padding: 20,
-    borderRadius: 20,
-    border: "1px solid rgba(1, 105, 111, 0.12)",
-    background: "linear-gradient(180deg, rgba(255,255,255,0.94), rgba(249,248,245,0.9))",
-    boxShadow: "0 18px 45px rgba(16, 24, 40, 0.08)",
-    backdropFilter: "blur(10px)",
+  const handleExportCsv = () => {
+    if (!data) return;
+    const dateStr = new Date().toISOString().slice(0, 10);
+    const filename = `${dateStr} Inventory Report.csv`;
+    let headers: string[] = [];
+    let rows: unknown[][] = [];
+
+    if (activeTab === "movements") {
+      headers = ["Occurred At", "Type", "Status", "Item", "Code", "Category", "Qty", "Unit", "Project", "Requested By", "Approver", "Disbursed", "Lot", "Total Price", "Currency", "Remark"];
+      rows = filteredLiveMovements.map((m) => [
+        m.occurredAt,
+        m.movementType,
+        m.status,
+        m.itemName,
+        m.itemCode,
+        m.category,
+        m.quantity,
+        m.unit,
+        m.projectFor,
+        m.requestedBy,
+        m.approver,
+        m.isDisbursed ? "Yes" : "No",
+        m.lotNumber ?? "",
+        m.totalPrice ?? "",
+        m.currency ?? "",
+        m.remark ?? "",
+      ]);
+    } else if (activeTab === "projects") {
+      headers = ["Project", "Unique SKUs", "Period Check-In", "Period Check-Out", "Total Check-In", "Total Check-Out", "Loaned In", "Loaned Out", "Net Available", "Pending Reqs", "Active Loans", "Overdue Loans", "At-Risk SKUs", "Spend", "Currency", "Last Activity"];
+      rows = sortedProjectMatrix.map((p) => [
+        p.project,
+        p.uniqueItems,
+        p.periodCheckIn,
+        p.periodCheckOut,
+        p.totalCheckIn,
+        p.totalCheckOut,
+        p.loanedIn,
+        p.loanedOut,
+        p.netAvailable,
+        p.pendingRequests,
+        p.activeLoans,
+        p.overdueLoans,
+        p.atRiskItems,
+        p.spendTotal,
+        p.currency ?? "",
+        p.lastActivityAt ?? "",
+      ]);
+    } else if (activeTab === "risk") {
+      headers = ["Item", "SKU", "Category", "Severity", "Current Qty", "Min Threshold", "Reorder Deficit", "Est Days of Cover", "Unit", "Expiry Date"];
+      rows = criticalItems.map((i) => [
+        i.name,
+        i.sourceCode ?? i.sku,
+        i.category,
+        i.severity ?? "LOW",
+        i.quantity,
+        i.minThreshold,
+        i.deficit ?? 0,
+        i.daysOfCover ?? "",
+        i.unit,
+        i.expiryDate ?? "",
+      ]);
+    } else {
+      headers = ["Category", "SKUs", "Units On Hand", "Check-In Total", "Check-Out Total", "At-Risk SKUs", "Out of Stock", "Expiring 90d", "Recorded Spend"];
+      rows = categoryBreakdown.map((c) => [
+        c.category,
+        c.count,
+        c.quantity,
+        c.checkIn,
+        c.checkOut,
+        c.atRiskCount,
+        c.outOfStockCount,
+        c.expiringCount,
+        c.spendAmount,
+      ]);
+    }
+
+    const csvContent = [headers.map(escapeCsvCell).join(","), ...rows.map((r) => r.map(escapeCsvCell).join(","))].join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
-  const sectionStyle: React.CSSProperties = {
-    borderRadius: 20,
-    border: "1px solid rgba(1, 105, 111, 0.12)",
-    background: "linear-gradient(180deg, rgba(255,255,255,0.94), rgba(249,248,245,0.9))",
-    boxShadow: "0 18px 45px rgba(16, 24, 40, 0.08)",
-    backdropFilter: "blur(10px)",
+  const panelStyle: React.CSSProperties = {
+    borderRadius: 16,
+    border: "1px solid var(--color-border)",
+    background: isDarkMode ? "var(--color-surface)" : "var(--color-surface-2)",
+    boxShadow: "var(--shadow-sm)",
     overflow: "hidden",
   };
 
-  const sectionHeaderStyle: React.CSSProperties = {
-    padding: "14px 16px",
-    borderBottom: "1px solid var(--color-divider)",
-    fontSize: "var(--fs-sm)",
-    fontWeight: 800,
-    color: "var(--color-text)",
-    letterSpacing: "0.02em",
+  const panelHeaderStyle: React.CSSProperties = {
+    padding: "13px 16px",
+    borderBottom: "1px solid var(--color-border)",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    flexWrap: "wrap",
   };
 
-  const cardStyle = (tone: string): React.CSSProperties => ({
-    padding: "16px 12px",
-    borderRadius: 16,
-    border: `1px solid ${tone}22`,
-    background: `linear-gradient(135deg, ${tone}08, rgba(255,255,255,0.98))`,
-    boxShadow: "0 10px 20px rgba(16, 24, 40, 0.03)",
-    backdropFilter: "blur(8px)",
-    display: "flex",
-    flexDirection: "column",
-    justifyContent: "space-between",
-  });
+  const controlSelectStyle: React.CSSProperties = {
+    padding: "6px 11px",
+    borderRadius: 9,
+    border: "1px solid var(--color-border)",
+    background: isDarkMode ? "var(--color-surface-2)" : "#ffffff",
+    color: "var(--color-text)",
+    fontSize: "12px",
+    fontWeight: 600,
+    outline: "none",
+    cursor: "pointer",
+  };
+
+  const insightPalette = (severity: string) => {
+    if (severity === "critical") {
+      return {
+        border: "rgba(220, 38, 38, 0.35)",
+        bg: isDarkMode ? "rgba(220, 38, 38, 0.12)" : "rgba(254, 242, 242, 0.85)",
+        accent: "#dc2626",
+        icon: "🚨",
+      };
+    }
+    if (severity === "warning") {
+      return {
+        border: "rgba(217, 119, 6, 0.35)",
+        bg: isDarkMode ? "rgba(217, 119, 6, 0.12)" : "rgba(255, 251, 235, 0.85)",
+        accent: "#d97706",
+        icon: "⚠️",
+      };
+    }
+    if (severity === "positive") {
+      return {
+        border: "rgba(22, 163, 74, 0.35)",
+        bg: isDarkMode ? "rgba(22, 163, 74, 0.12)" : "rgba(240, 253, 244, 0.85)",
+        accent: "#16a34a",
+        icon: "✅",
+      };
+    }
+    return {
+      border: "rgba(1, 105, 111, 0.3)",
+      bg: isDarkMode ? "rgba(1, 105, 111, 0.14)" : "rgba(237, 246, 246, 0.85)",
+      accent: "var(--color-primary)",
+      icon: "📡",
+    };
+  };
+
+  const movementStatusBadge = (status: string, isDisbursed: boolean, type: "CHECK_IN" | "CHECK_OUT") => {
+    if (status === "PENDING") {
+      return { label: "PENDING APPROVAL", bg: "rgba(217,119,6,0.14)", color: "#d97706" };
+    }
+    if (status === "REJECTED") {
+      return { label: "REJECTED", bg: "rgba(220,38,38,0.14)", color: "#dc2626" };
+    }
+    if (status === "PARTIAL") {
+      return {
+        label: isDisbursed ? "PARTIAL · DISBURSED" : "PARTIAL · AWAITING HAND-OFF",
+        bg: "rgba(2,132,199,0.14)",
+        color: "#0284c7",
+      };
+    }
+    if (type === "CHECK_OUT" && !isDisbursed) {
+      return { label: "APPROVED · READY", bg: "rgba(14,116,144,0.14)", color: "#0e7490" };
+    }
+    return { label: type === "CHECK_IN" ? "RECEIVED" : "DISBURSED", bg: "rgba(22,163,74,0.14)", color: "#16a34a" };
+  };
 
   return (
-    <div style={{ display: "grid", gap: 18 }}>
+    <div style={{ display: "grid", gap: 16, paddingBottom: 24 }}>
       <style>{`
         @media print {
           #root { display: none !important; }
@@ -351,14 +350,13 @@ export default function AnalyticsPage() {
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif !important;
             color: #0f172a !important;
           }
-          
           #inventory-print-area .letterhead {
             display: flex !important;
             justify-content: space-between !important;
             align-items: center !important;
             border-bottom: 2px solid #01696f !important;
             padding-bottom: 12px !important;
-            margin-bottom: 24px !important;
+            margin-bottom: 20px !important;
           }
           #inventory-print-area .letterhead-logo {
             font-size: 20px !important;
@@ -375,55 +373,35 @@ export default function AnalyticsPage() {
           }
           #inventory-print-area .doc-title-container {
             text-align: center !important;
-            margin-bottom: 24px !important;
+            margin-bottom: 18px !important;
           }
           #inventory-print-area .doc-title {
-            font-size: 18px !important;
+            font-size: 17px !important;
             font-weight: 800 !important;
             text-transform: uppercase !important;
             margin: 0 !important;
             color: #01696f !important;
           }
           #inventory-print-area .doc-subtitle {
-            font-size: 12px !important;
+            font-size: 11px !important;
             color: #475569 !important;
             margin: 4px 0 0 !important;
           }
           #inventory-print-area .metadata-summary {
             display: grid !important;
             grid-template-columns: repeat(4, 1fr) !important;
-            gap: 16px !important;
+            gap: 12px !important;
             background: #f8fafc !important;
             border: 1px solid #e2e8f0 !important;
             border-radius: 8px !important;
-            padding: 12px 16px !important;
-            margin-bottom: 30px !important;
+            padding: 10px 14px !important;
+            margin-bottom: 20px !important;
           }
-          #inventory-print-area .metadata-item {
-            display: flex !important;
-            flex-direction: column !important;
-          }
-          #inventory-print-area .metadata-label {
-            font-size: 9px !important;
-            font-weight: 700 !important;
-            color: #64748b !important;
-            text-transform: uppercase !important;
-          }
-          #inventory-print-area .metadata-value {
-            font-size: 12px !important;
-            font-weight: 600 !important;
-            color: #0f172a !important;
-          }
-          #inventory-print-area .details-vertical {
-            display: flex !important;
-            flex-direction: column !important;
-            gap: 24px !important;
-          }
-          #inventory-print-area .section-container {
-            break-inside: avoid !important;
-            page-break-inside: avoid !important;
-            margin-bottom: 24px !important;
-          }
+          #inventory-print-area .metadata-item { display: flex !important; flex-direction: column !important; }
+          #inventory-print-area .metadata-label { font-size: 9px !important; font-weight: 700 !important; color: #64748b !important; text-transform: uppercase !important; }
+          #inventory-print-area .metadata-value { font-size: 11px !important; font-weight: 600 !important; color: #0f172a !important; }
+          #inventory-print-area .details-vertical { display: flex !important; flex-direction: column !important; gap: 18px !important; }
+          #inventory-print-area .section-container { break-inside: avoid !important; page-break-inside: avoid !important; margin-bottom: 14px !important; }
           #inventory-print-area .section-title {
             font-size: 11px !important;
             font-weight: 800 !important;
@@ -431,779 +409,1508 @@ export default function AnalyticsPage() {
             text-transform: uppercase !important;
             border-bottom: 1.5px solid #01696f !important;
             padding-bottom: 4px !important;
-            margin-bottom: 12px !important;
+            margin-bottom: 10px !important;
           }
-          #inventory-print-area table {
+          #inventory-print-area .print-page-shell {
             width: 100% !important;
             border-collapse: collapse !important;
-            margin-top: 8px !important;
+            border: none !important;
+            margin: 0 !important;
           }
-          #inventory-print-area th {
+          #inventory-print-area .print-page-spacer {
+            height: 14mm !important;
+            padding: 0 !important;
+            border: none !important;
+          }
+          #inventory-print-area .print-page-body {
+            padding: 0 16mm !important;
+            border: none !important;
+            vertical-align: top !important;
+          }
+          #inventory-print-area .details-vertical table { width: 100% !important; border-collapse: collapse !important; margin-top: 6px !important; }
+          #inventory-print-area .details-vertical th {
             background: #f1f5f9 !important;
             font-weight: 700 !important;
-            font-size: 10px !important;
+            font-size: 9.5px !important;
             color: #475569 !important;
             text-transform: uppercase !important;
-            padding: 6px 10px !important;
+            padding: 5px 8px !important;
             border: 1px solid #e2e8f0 !important;
           }
-          #inventory-print-area td {
-            padding: 6px 10px !important;
+          #inventory-print-area .details-vertical td {
+            padding: 5px 8px !important;
             border: 1px solid #e2e8f0 !important;
-            font-size: 11px !important;
+            font-size: 10.5px !important;
             color: #0f172a !important;
           }
           #inventory-print-area .signature-section {
             display: flex !important;
-            justify-content: space-between !important;
-            margin-top: 60px !important;
+            justify-content: flex-end !important;
+            margin-top: 44px !important;
             break-inside: avoid !important;
             page-break-inside: avoid !important;
           }
           #inventory-print-area .signature-box {
-            width: 42% !important;
+            width: 45% !important;
             border-top: 1px solid #94a3b8 !important;
             padding-top: 8px !important;
             text-align: center !important;
-            font-size: 11px !important;
+            font-size: 10.5px !important;
             color: #475569 !important;
           }
-          @page {
-            size: portrait;
-            margin: 0.6in 0.8in 0.8in 0.8in;
-          }
+          @page { size: A4 portrait; margin: 0; }
         }
         #inventory-print-area { display: none; }
-        @media (max-width: 992px) {
-          .grid-asym {
-            grid-template-columns: 1fr !important;
-          }
+        @keyframes pulseDot {
+          0%, 100% { opacity: 1; transform: scale(1); }
+          50% { opacity: 0.45; transform: scale(0.85); }
         }
       `}</style>
 
-      <div className="report-card" style={pageChromeStyle}>
-        <div style={{ display: "flex", justifyContent: "space-between", gap: 16, flexWrap: "wrap", alignItems: "flex-start" }}>
-          <div style={{ maxWidth: 780 }}>
-            <div style={{ fontSize: "var(--fs-xs)", textTransform: "uppercase", letterSpacing: "0.12em", color: "#0f766e", fontWeight: 800, marginBottom: 8 }}>
-              Executive Inventory Analytics
+      {/* ── Executive Command Header & Filter Bar ── */}
+      <div
+        style={{
+          padding: "18px 20px",
+          borderRadius: 18,
+          border: "1px solid var(--color-primary-highlight)",
+          background: isDarkMode
+            ? "var(--inventory-hero-bg)"
+            : "linear-gradient(135deg, rgba(1, 105, 111, 0.08) 0%, rgba(255, 255, 255, 0.96) 55%, rgba(13, 111, 137, 0.06) 100%)",
+          boxShadow: "var(--shadow-sm)",
+          display: "grid",
+          gap: 14,
+        }}
+      >
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, flexWrap: "wrap" }}>
+          <div style={{ maxWidth: 740 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 6 }}>
+              <span
+                style={{
+                  fontSize: "10.5px",
+                  fontWeight: 800,
+                  textTransform: "uppercase",
+                  letterSpacing: "0.1em",
+                  color: "var(--color-primary)",
+                }}
+              >
+                Executive &amp; Project Manager Control Tower
+              </span>
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  fontSize: "10.5px",
+                  fontWeight: 700,
+                  padding: "2px 9px",
+                  borderRadius: 999,
+                  background: isDarkMode ? "rgba(22, 163, 74, 0.16)" : "#dcfce7",
+                  color: isDarkMode ? "#4ade80" : "#166534",
+                }}
+              >
+                <span
+                  style={{
+                    width: 7,
+                    height: 7,
+                    borderRadius: "50%",
+                    background: isFetching ? "#f59e0b" : "#16a34a",
+                    animation: "pulseDot 2s infinite",
+                  }}
+                />
+                {isFetching ? "Syncing live ledger…" : `Live · Synced ${data?.meta?.generatedAt ? formatRelativeTime(data.meta.generatedAt) : "now"}`}
+              </span>
             </div>
-            <h2 style={{ fontFamily: "var(--font-display)", color: "var(--color-text)", lineHeight: 1.05, marginBottom: 10 }}>
-              Inventory health, demand pressure, and risk exposure at a glance.
-            </h2>
-            <p style={{ fontSize: "var(--fs-sm)", color: "var(--color-text-muted)", lineHeight: 1.7 }}>
-              This page is designed for leadership review. It converts live inventory records into a concise operational picture: what is available, what is at risk, what is moving, and where the next intervention should happen.
+            <h1 style={{ fontSize: "22px", fontWeight: 800, color: "var(--color-text)", lineHeight: 1.15, margin: 0 }}>
+              Stock Inventory Intelligence &amp; Movement Monitor
+            </h1>
+            <p style={{ fontSize: "12.5px", color: "var(--color-text-muted)", marginTop: 5, lineHeight: 1.5 }}>
+              {executiveNarrative}
             </p>
           </div>
 
-          <div className="no-print" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <button
               type="button"
-              onClick={printReport}
+              onClick={() => refetch()}
+              disabled={isFetching}
               style={{
+                padding: "8px 13px",
+                borderRadius: 10,
                 border: "1px solid var(--color-border)",
-                background: "var(--color-accent-soft)",
+                background: isDarkMode ? "var(--color-surface-2)" : "#ffffff",
                 color: "var(--color-text)",
-                borderRadius: 999,
-                padding: "10px 14px",
-                fontSize: "var(--fs-xs)",
-                fontWeight: 800,
-                cursor: "pointer",
+                fontSize: "12px",
+                fontWeight: 700,
               }}
             >
-              Download PDF Report
+              ↻ Refresh
+            </button>
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              disabled={!data}
+              style={{
+                padding: "8px 13px",
+                borderRadius: 10,
+                border: "1px solid var(--color-border)",
+                background: isDarkMode ? "var(--color-surface-2)" : "#ffffff",
+                color: "var(--color-text)",
+                fontSize: "12px",
+                fontWeight: 700,
+              }}
+            >
+              ⬇ Export CSV
+            </button>
+            <button
+              type="button"
+              onClick={handlePrint}
+              disabled={!data}
+              style={{
+                padding: "8px 15px",
+                borderRadius: 10,
+                background: "var(--color-primary)",
+                color: "#ffffff",
+                fontSize: "12px",
+                fontWeight: 700,
+                boxShadow: "0 2px 8px rgba(1, 105, 111, 0.25)",
+              }}
+            >
+              🖨 Print / PDF Report
             </button>
           </div>
+        </div>
 
-          <div style={{ minWidth: 260, padding: 16, borderRadius: 18, background: "rgba(255,255,255,0.74)", border: "1px solid rgba(1, 105, 111, 0.14)" }}>
-            <div style={{ fontSize: "var(--fs-xs)", color: "var(--color-text-muted)", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 6 }}>Leadership Brief</div>
-            <div style={{ fontSize: "var(--fs-sm)", color: "var(--color-text)", lineHeight: 1.7 }}>{executiveSummary}</div>
+        {/* Interactive Scope Filters + View Switcher */}
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 12,
+            paddingTop: 12,
+            borderTop: "1px solid var(--color-border)",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "11.5px", fontWeight: 700, color: "var(--color-text-muted)" }}>
+              Project
+              <select
+                aria-label="Filter by project"
+                value={selectedProject}
+                onChange={(e) => setSelectedProject(e.target.value)}
+                style={{
+                  ...controlSelectStyle,
+                  borderColor: selectedProject !== "ALL" ? "var(--color-primary)" : "var(--color-border)",
+                }}
+              >
+                <option value="ALL">All Projects ({availableProjects.length})</option>
+                {availableProjects.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "11.5px", fontWeight: 700, color: "var(--color-text-muted)" }}>
+              Category
+              <select
+                aria-label="Filter by category"
+                value={selectedCategory}
+                onChange={(e) => setSelectedCategory(e.target.value)}
+                style={{
+                  ...controlSelectStyle,
+                  borderColor: selectedCategory !== "ALL" ? "var(--color-primary)" : "var(--color-border)",
+                }}
+              >
+                <option value="ALL">All Categories ({availableCategories.length})</option>
+                {availableCategories.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <div
+              role="group"
+              aria-label="Time horizon"
+              style={{
+                display: "inline-flex",
+                padding: 3,
+                borderRadius: 10,
+                border: "1px solid var(--color-border)",
+                background: isDarkMode ? "var(--color-surface-2)" : "#ffffff",
+                gap: 2,
+              }}
+            >
+              {TIME_HORIZONS.map((h) => {
+                const active = selectedDays === h.value;
+                return (
+                  <button
+                    key={h.value}
+                    type="button"
+                    onClick={() => setSelectedDays(h.value)}
+                    style={{
+                      padding: "4px 10px",
+                      borderRadius: 7,
+                      fontSize: "11.5px",
+                      fontWeight: 700,
+                      background: active ? "var(--color-primary)" : "transparent",
+                      color: active ? "#ffffff" : "var(--color-text-muted)",
+                    }}
+                  >
+                    {h.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                style={{
+                  fontSize: "11.5px",
+                  fontWeight: 700,
+                  color: "var(--color-primary)",
+                  padding: "5px 10px",
+                  borderRadius: 8,
+                  background: "var(--color-primary-soft)",
+                }}
+              >
+                ✕ Reset Scope
+              </button>
+            )}
+          </div>
+
+          {/* 4-View Workspace Tabs */}
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            {(
+              [
+                { key: "overview", label: "Executive Overview", icon: "📊" },
+                {
+                  key: "movements",
+                  label: "Live Movement Feed",
+                  icon: "🔄",
+                  badge: liveMovements.length > 0 ? formatNumber(liveMovements.length) : undefined,
+                },
+                {
+                  key: "projects",
+                  label: "Projects & Loans",
+                  icon: "📁",
+                  badge:
+                    (summary?.overdueLoansCount ?? 0) > 0
+                      ? `${summary?.overdueLoansCount} overdue`
+                      : projectMatrix.length > 0
+                        ? formatNumber(projectMatrix.length)
+                        : undefined,
+                  badgeAlert: (summary?.overdueLoansCount ?? 0) > 0,
+                },
+                {
+                  key: "risk",
+                  label: "Risk & Expiry Radar",
+                  icon: "🛡️",
+                  badge:
+                    summary && summary.atRiskItems + summary.expiredItems + summary.expiring30Days > 0
+                      ? formatNumber(summary.atRiskItems + summary.expiredItems + summary.expiring30Days)
+                      : undefined,
+                  badgeAlert: (summary?.outOfStockItems ?? 0) + (summary?.expiredItems ?? 0) > 0,
+                },
+              ] as Array<{
+                key: AnalyticsTabKey;
+                label: string;
+                icon: string;
+                badge?: string;
+                badgeAlert?: boolean;
+              }>
+            ).map((t) => {
+              const active = activeTab === t.key;
+              return (
+                <button
+                  key={t.key}
+                  type="button"
+                  onClick={() => setActiveTab(t.key)}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    padding: "7px 12px",
+                    borderRadius: 10,
+                    fontSize: "12px",
+                    fontWeight: active ? 800 : 600,
+                    border: active ? "1.5px solid var(--color-primary)" : "1px solid var(--color-border)",
+                    background: active ? "var(--color-primary)" : isDarkMode ? "var(--color-surface-2)" : "#ffffff",
+                    color: active ? "#ffffff" : "var(--color-text)",
+                  }}
+                >
+                  <span>{t.icon}</span>
+                  <span>{t.label}</span>
+                  {t.badge && (
+                    <span
+                      style={{
+                        fontSize: "10px",
+                        fontWeight: 800,
+                        padding: "1px 6px",
+                        borderRadius: 999,
+                        background: active
+                          ? "rgba(255,255,255,0.22)"
+                          : t.badgeAlert
+                            ? "rgba(220,38,38,0.14)"
+                            : "var(--color-primary-soft)",
+                        color: active ? "#ffffff" : t.badgeAlert ? "#dc2626" : "var(--color-primary)",
+                      }}
+                    >
+                      {t.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>
 
-      {isLoading && <div style={{ color: "var(--color-text-muted)", fontSize: "var(--fs-sm)" }}>Loading inventory analytics…</div>}
-
-      {error && (
-        <div style={{ padding: "12px 14px", borderRadius: 12, border: "1px solid #fca5a5", background: "#fef2f2", color: "#991b1b", fontSize: "var(--fs-sm)" }}>
-          Inventory analytics unavailable. Start the API server and ensure inventory data is accessible.
+      {isLoading && (
+        <div style={{ padding: 28, textAlign: "center", color: "var(--color-text-muted)", fontSize: "13px" }}>
+          Loading real-time stock inventory intelligence…
         </div>
       )}
 
-      {!isLoading && !error && summary && (
-        <div className="report-page" style={{ display: "grid", gap: 18 }}>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12 }}>
-            <div className="report-card" style={cardStyle("#01696f")}>
-              <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 8, marginBottom: 8 }}>
-                <span style={{ fontSize: 18 }} aria-hidden="true">📦</span>
-                <div style={{ fontFamily: "var(--font-display)", fontSize: 20, color: "var(--color-text)", fontWeight: 800 }}>{formatNumber(summary.totalItems)}</div>
-              </div>
-              <div style={{ fontSize: "var(--fs-xs)", color: "var(--color-text-muted)", letterSpacing: "0.04em", textTransform: "uppercase", textAlign: "center" }}>Tracked Items</div>
-            </div>
+      {error && (
+        <div
+          style={{
+            padding: "14px 16px",
+            borderRadius: 12,
+            border: "1px solid #fca5a5",
+            background: isDarkMode ? "rgba(220,38,38,0.12)" : "#fef2f2",
+            color: isDarkMode ? "#fca5a5" : "#991b1b",
+            fontSize: "13px",
+            fontWeight: 600,
+          }}
+        >
+          Unable to load stock analytics. Ensure the ROMS API service is running and you have `inventory:read` permission.
+        </div>
+      )}
 
-            <div className="report-card" style={cardStyle("#0f766e")}>
-              <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 8, marginBottom: 8 }}>
-                <span style={{ fontSize: 18 }} aria-hidden="true">🧪</span>
-                <div style={{ fontFamily: "var(--font-display)", fontSize: 20, color: "var(--color-text)", fontWeight: 800 }}>{formatNumber(summary.totalQuantity)}</div>
-              </div>
-              <div style={{ fontSize: "var(--fs-xs)", color: "var(--color-text-muted)", letterSpacing: "0.04em", textTransform: "uppercase", textAlign: "center" }}>Units On Hand</div>
-            </div>
-
-            <div className="report-card" style={cardStyle("#0d6f89")}>
-              <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 8, marginBottom: 8 }}>
-                <span style={{ fontSize: 18 }} aria-hidden="true">⬆️</span>
-                <div style={{ fontFamily: "var(--font-display)", fontSize: 20, color: "var(--color-text)", fontWeight: 800 }}>{formatNumber(summary.totalCheckIn)}</div>
-              </div>
-              <div style={{ fontSize: "var(--fs-xs)", color: "var(--color-text-muted)", letterSpacing: "0.04em", textTransform: "uppercase", textAlign: "center" }}>Check-In Volume</div>
-            </div>
-
-            <div className="report-card" style={cardStyle("#b45309")}>
-              <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 8, marginBottom: 8 }}>
-                <span style={{ fontSize: 18 }} aria-hidden="true">⬇️</span>
-                <div style={{ fontFamily: "var(--font-display)", fontSize: 20, color: "var(--color-text)", fontWeight: 800 }}>{formatNumber(summary.totalCheckOut)}</div>
-              </div>
-              <div style={{ fontSize: "var(--fs-xs)", color: "var(--color-text-muted)", letterSpacing: "0.04em", textTransform: "uppercase", textAlign: "center" }}>Check-Out Volume</div>
-            </div>
-
-            <div className="report-card" style={cardStyle("#92400e")}>
-              <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 8, marginBottom: 8 }}>
-                <span style={{ fontSize: 18 }} aria-hidden="true">⚠️</span>
-                <div style={{ fontFamily: "var(--font-display)", fontSize: 20, color: "var(--color-text)", fontWeight: 800 }}>{formatNumber(summary.atRiskItems)}</div>
-              </div>
-              <div style={{ fontSize: "var(--fs-xs)", color: "var(--color-text-muted)", letterSpacing: "0.04em", textTransform: "uppercase", textAlign: "center" }}>At-Risk Items</div>
-            </div>
+      {!isLoading && !error && summary && data && (
+        <>
+          {/* ── 7-Card Executive KPI Strip ── */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))", gap: 10 }}>
+            {[
+              {
+                label: "Tracked SKUs",
+                value: formatNumber(summary.totalItems),
+                sub: `${percentage(summary.healthyItems, summary.totalItems || 1)}% healthy readiness`,
+                tone: "#01696f",
+                icon: "📦",
+                onClick: () => setActiveTab("overview"),
+              },
+              {
+                label: "Units On Hand",
+                value: formatNumber(summary.totalQuantity),
+                sub: `${formatNumber(summary.totalCheckOut)} cumulative out`,
+                tone: "#0f766e",
+                icon: "🧪",
+                onClick: () => setActiveTab("overview"),
+              },
+              {
+                label: `Period Flow (${selectedDays === "all" ? "All" : `${selectedDays}d`})`,
+                value: `${summary.netPeriodFlow >= 0 ? "+" : ""}${formatNumber(summary.netPeriodFlow)}`,
+                sub: `In ${formatNumber(summary.periodCheckIn)} · Out ${formatNumber(summary.periodCheckOut)}`,
+                tone: summary.netPeriodFlow >= 0 ? "#16a34a" : "#d97706",
+                icon: "📈",
+                onClick: () => setActiveTab("movements"),
+              },
+              {
+                label: "At-Risk / Stockouts",
+                value: formatNumber(summary.atRiskItems),
+                sub: `${formatNumber(summary.outOfStockItems)} empty · ${formatNumber(summary.lowStockItems)} low`,
+                tone: summary.outOfStockItems > 0 ? "#dc2626" : "#d97706",
+                icon: "⚠️",
+                onClick: () => setActiveTab("risk"),
+              },
+              {
+                label: "Shelf-Life Exposure",
+                value: formatNumber(summary.expiredItems + summary.expiring90Days),
+                sub: `${formatNumber(summary.expiredItems)} expired · ${formatNumber(summary.expiring30Days)} ≤30d`,
+                tone: summary.expiredItems > 0 ? "#dc2626" : "#ea580c",
+                icon: "⏳",
+                onClick: () => setActiveTab("risk"),
+              },
+              {
+                label: "Approval Pipeline",
+                value: formatNumber(summary.pendingRequestsCount + summary.approvedAwaitingDisbursement),
+                sub: `${formatNumber(summary.pendingRequestsCount)} pending · ${formatNumber(summary.approvedAwaitingDisbursement)} ready`,
+                tone: "#0284c7",
+                icon: "📋",
+                onClick: () => setActiveTab("movements"),
+              },
+              {
+                label: "Project Loans",
+                value: formatNumber(summary.activeLoansCount),
+                sub: `${formatNumber(summary.activeLoanedUnits)} units out · ${formatNumber(summary.overdueLoansCount)} overdue`,
+                tone: summary.overdueLoansCount > 0 ? "#dc2626" : "#6b46c1",
+                icon: "🤝",
+                onClick: () => setActiveTab("projects"),
+              },
+            ].map((kpi) => (
+              <button
+                key={kpi.label}
+                type="button"
+                onClick={kpi.onClick}
+                style={{
+                  textAlign: "left",
+                  padding: "13px 14px",
+                  borderRadius: 14,
+                  border: `1px solid ${kpi.tone}30`,
+                  background: isDarkMode
+                    ? "var(--color-surface)"
+                    : `linear-gradient(135deg, ${kpi.tone}09, #ffffff)`,
+                  boxShadow: "var(--shadow-sm)",
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "space-between",
+                  gap: 6,
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                  <span style={{ fontSize: "10.5px", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--color-text-muted)" }}>
+                    {kpi.label}
+                  </span>
+                  <span style={{ fontSize: 15 }}>{kpi.icon}</span>
+                </div>
+                <div style={{ fontSize: "22px", fontWeight: 800, color: kpi.tone, lineHeight: 1.1 }}>{kpi.value}</div>
+                <div style={{ fontSize: "11px", color: "var(--color-text-muted)", fontWeight: 600 }}>{kpi.sub}</div>
+              </button>
+            ))}
           </div>
 
-          <div className="report-section" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 12 }}>
-            <div style={sectionStyle}>
-              <div style={sectionHeaderStyle}>Top Projects by Consumption</div>
-              <div style={{ padding: 16, display: "grid", gap: 12 }}>
-                {topProjects.length === 0 ? (
-                  <div style={{ fontSize: "var(--fs-xs)", color: "var(--color-text-muted)" }}>No data available.</div>
-                ) : (
-                  topProjects.map(([name, qty]) => {
-                    const maxQty = Math.max(...topProjects.map(([_, q]) => q), 1);
-                    const fillPercent = Math.max(6, Math.round((qty / maxQty) * 100));
-                    return (
-                      <div key={name} style={{ display: "grid", gap: 4 }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: "var(--fs-xs)", fontWeight: 600 }}>
-                          <span>{name}</span>
-                          <span style={{ color: "var(--color-text-muted)" }}>{formatNumber(qty)} units</span>
-                        </div>
-                        <div style={{ height: 8, background: "rgba(15, 23, 42, 0.06)", borderRadius: 999, overflow: "hidden" }}>
-                          <div style={{ width: `${fillPercent}%`, height: "100%", background: "#0f766e", borderRadius: 999 }} />
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
+          {/* Recorded Procurement Spend Strip */}
+          {summary.spendByCurrency.length > 0 && (
+            <div
+              style={{
+                padding: "10px 16px",
+                borderRadius: 12,
+                border: "1px solid var(--color-border)",
+                background: "var(--color-surface)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+                gap: 12,
+                fontSize: "12px",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 700, color: "var(--color-text)" }}>
+                <span>💳 Recorded Procurement Value ({selectedDays === "all" ? "All Time" : `${selectedDays}D`} Check-Ins):</span>
+                {summary.spendByCurrency.map((s) => (
+                  <span
+                    key={s.currency}
+                    style={{
+                      padding: "2px 10px",
+                      borderRadius: 999,
+                      background: "var(--color-primary-soft)",
+                      color: "var(--color-primary)",
+                      fontWeight: 800,
+                    }}
+                  >
+                    {formatMoney(s.amount, s.currency)}
+                  </span>
+                ))}
               </div>
+              <span style={{ fontSize: "11px", color: "var(--color-text-muted)" }}>
+                Computed from check-in ledger entries with recorded unit/total prices
+              </span>
             </div>
+          )}
 
-            <div style={sectionStyle}>
-              <div style={sectionHeaderStyle}>Top Staff Members by Consumption</div>
-              <div style={{ padding: 16, display: "grid", gap: 12 }}>
-                {topUsers.length === 0 ? (
-                  <div style={{ fontSize: "var(--fs-xs)", color: "var(--color-text-muted)" }}>No data available.</div>
-                ) : (
-                  topUsers.map(([name, qty]) => {
-                    const maxQty = Math.max(...topUsers.map(([_, q]) => q), 1);
-                    const fillPercent = Math.max(6, Math.round((qty / maxQty) * 100));
+          {/* ===================================================================== */}
+          {/* TAB 1: EXECUTIVE OVERVIEW                                             */}
+          {/* ===================================================================== */}
+          {activeTab === "overview" && (
+            <div style={{ display: "grid", gap: 16 }}>
+              {/* Dynamic Executive Insights Grid */}
+              {insights.length > 0 && (
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 10 }}>
+                  {insights.map((ins) => {
+                    const p = insightPalette(ins.severity);
                     return (
-                      <div key={name} style={{ display: "grid", gap: 4 }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: "var(--fs-xs)", fontWeight: 600 }}>
-                          <span>{name}</span>
-                          <span style={{ color: "var(--color-text-muted)" }}>{formatNumber(qty)} units</span>
+                      <button
+                        key={ins.id}
+                        type="button"
+                        onClick={() => ins.tabHint && setActiveTab(ins.tabHint)}
+                        style={{
+                          textAlign: "left",
+                          padding: "12px 14px",
+                          borderRadius: 14,
+                          border: `1px solid ${p.border}`,
+                          background: p.bg,
+                          display: "grid",
+                          gap: 4,
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                          <span style={{ fontSize: "12px", fontWeight: 800, color: p.accent, display: "inline-flex", alignItems: "center", gap: 6 }}>
+                            <span>{p.icon}</span>
+                            <span>{ins.title}</span>
+                          </span>
+                          {ins.metric && (
+                            <span
+                              style={{
+                                fontSize: "10.5px",
+                                fontWeight: 800,
+                                padding: "2px 7px",
+                                borderRadius: 999,
+                                background: isDarkMode ? "rgba(0,0,0,0.28)" : "rgba(255,255,255,0.8)",
+                                color: p.accent,
+                                flexShrink: 0,
+                              }}
+                            >
+                              {ins.metric}
+                            </span>
+                          )}
                         </div>
-                        <div style={{ height: 8, background: "rgba(15, 23, 42, 0.06)", borderRadius: 999, overflow: "hidden" }}>
-                          <div style={{ width: `${fillPercent}%`, height: "100%", background: "#b45309", borderRadius: 999 }} />
+                        <div style={{ fontSize: "11.5px", color: "var(--color-text-muted)", lineHeight: 1.45 }}>
+                          {ins.detail}
                         </div>
-                      </div>
+                      </button>
                     );
-                  })
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="report-section grid-asym" style={{ display: "grid", gap: 12, alignItems: "start" }}>
-            <div style={sectionStyle}>
-              <div style={sectionHeaderStyle}>Risk Register</div>
-              {criticalItems.length === 0 ? (
-                <div style={{ padding: 16, fontSize: "var(--fs-sm)", color: "var(--color-text-muted)" }}>No low-stock or out-of-stock items were found.</div>
-              ) : (
-                <div style={{ maxHeight: 310, overflowY: "auto" }}>
-                  {criticalItems.map((item, idx) => {
-                     const quantity = Number(item.quantity ?? 0);
-                     const minThreshold = Number(item.minThreshold ?? 0);
-                     const status = quantity <= 0 ? "Out of stock" : "Low stock";
-                     const tone = quantity <= 0 ? "#ef4444" : "#f59e0b";
-                     const bg = quantity <= 0 ? "rgba(239, 68, 68, 0.08)" : "rgba(245, 158, 11, 0.08)";
-
-                     return (
-                       <div key={item.id ?? item.sku ?? item.name} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 16px", borderBottom: idx < criticalItems.length - 1 ? "1px solid var(--color-divider)" : "none", gap: 16 }}>
-                         <div style={{ flex: 1, minWidth: 0 }}>
-                           <div style={{ fontSize: "var(--fs-xs)", fontWeight: 700, color: "var(--color-text)", textOverflow: "ellipsis", overflow: "hidden", whiteSpace: "nowrap" }} title={item.name ?? item.sku}>
-                             {item.name ?? item.sku}
-                           </div>
-                           <div style={{ fontSize: "var(--fs-xxs)", color: "var(--color-text-muted)", marginTop: 2 }}>
-                             {item.sourceCode ?? item.sku ?? "No code"} · {item.category ?? "Unclassified"}
-                           </div>
-                         </div>
-                         <div style={{ display: "flex", alignItems: "center", gap: 14, flexShrink: 0 }}>
-                           <span style={{ fontSize: "var(--fs-xxs)", fontWeight: 800, color: tone, textTransform: "uppercase", padding: "2px 6px", borderRadius: 999, background: bg }}>
-                             {status}
-                           </span>
-                           <span style={{ fontSize: "var(--fs-xs)", color: "var(--color-text)", fontWeight: 600 }}>
-                             Current: {formatNumber(quantity)} / Min: {formatNumber(minThreshold)}
-                           </span>
-                           <span style={{ fontSize: "var(--fs-xs)", color: "var(--color-text-muted)" }}>
-                             {formatNumber(Number(item.checkOutTotal ?? 0))} outs
-                           </span>
-                         </div>
-                       </div>
-                     );
                   })}
                 </div>
               )}
-            </div>
 
-            <div style={sectionStyle}>
-              <div style={sectionHeaderStyle}>Operational Snapshot</div>
-              <div style={{ padding: 16, display: "grid", gap: 12 }}>
-                <div style={{ padding: 14, borderRadius: 16, border: "1px solid var(--color-border)", background: "var(--color-surface)" }}>
-                  <div style={{ fontSize: "var(--fs-xs)", textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--color-text-muted)", marginBottom: 8, fontWeight: 800 }}>Health Mix</div>
-                  <div style={{ display: "grid", gap: 8 }}>
-                    {[
-                      { label: "Healthy", value: summary.healthyItems, color: "#166534" },
-                      { label: "Low Stock", value: summary.lowStockItems, color: "#b45309" },
-                      { label: "Out of Stock", value: summary.outOfStockItems, color: "#991b1b" },
-                    ].map((entry) => (
-                      <div key={entry.label} style={{ display: "grid", gridTemplateColumns: "92px 1fr 44px", gap: 10, alignItems: "center" }}>
-                        <div style={{ fontSize: "var(--fs-xs)", color: "var(--color-text-muted)" }}>{entry.label}</div>
-                        <div style={{ height: 10, background: "rgba(15, 23, 42, 0.08)", borderRadius: 999, overflow: "hidden" }}>
-                          <div style={{ width: `${Math.max(4, percentage(entry.value, summary.totalItems || 1))}%`, height: "100%", background: entry.color, borderRadius: 999 }} />
-                        </div>
-                        <div style={{ fontSize: "var(--fs-xs)", color: "var(--color-text)", fontWeight: 800, textAlign: "right" }}>{entry.value}</div>
+              {/* Primary Charts Row: Trend + Donut */}
+              <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.65fr) minmax(300px, 1fr)", gap: 14 }}>
+                <MovementTrendChart points={monthlyTrends} isDarkMode={isDarkMode} />
+                <HealthDonutChart
+                  summary={summary}
+                  isDarkMode={isDarkMode}
+                  onSelectRiskTab={() => setActiveTab("risk")}
+                />
+              </div>
+
+              {/* Project Drivers + Staff Consumption + Category Mix */}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 14 }}>
+                <div style={panelStyle}>
+                  <div style={panelHeaderStyle}>
+                    <div>
+                      <div style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--color-text)" }}>
+                        Top Projects by Consumption
                       </div>
-                    ))}
+                      <div style={{ fontSize: "11px", color: "var(--color-text-muted)" }}>
+                        Click a project to scope the dashboard
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("projects")}
+                      style={{ fontSize: "11px", fontWeight: 700, color: "var(--color-primary)" }}
+                    >
+                      Matrix →
+                    </button>
+                  </div>
+                  <div style={{ padding: 14, display: "grid", gap: 10 }}>
+                    {topProjects.length === 0 ? (
+                      <div style={{ fontSize: "12px", color: "var(--color-text-muted)" }}>No project consumption recorded in this window.</div>
+                    ) : (
+                      topProjects.map((proj) => {
+                        const maxOut = Math.max(...topProjects.map((p) => p.checkOut), 1);
+                        const fill = Math.max(4, Math.round((proj.checkOut / maxOut) * 100));
+                        const isSel = selectedProject.toLowerCase() === proj.project.toLowerCase();
+                        return (
+                          <button
+                            key={proj.project}
+                            type="button"
+                            onClick={() => setSelectedProject(isSel ? "ALL" : proj.project)}
+                            style={{
+                              textAlign: "left",
+                              padding: "7px 9px",
+                              borderRadius: 10,
+                              border: isSel ? "1.5px solid var(--color-primary)" : "1px solid transparent",
+                              background: isSel ? "var(--color-primary-soft)" : "transparent",
+                              display: "grid",
+                              gap: 5,
+                            }}
+                          >
+                            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "12px", fontWeight: 700 }}>
+                              <span style={{ color: "var(--color-text)" }}>{proj.project}</span>
+                              <span style={{ color: "var(--color-text-muted)" }}>
+                                <strong style={{ color: "var(--color-text)" }}>{formatNumber(proj.checkOut)}</strong> out ({proj.sharePercent}%)
+                              </span>
+                            </div>
+                            <div style={{ height: 7, borderRadius: 999, background: isDarkMode ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.07)", overflow: "hidden" }}>
+                              <div style={{ width: `${fill}%`, height: "100%", borderRadius: 999, background: "#01696f" }} />
+                            </div>
+                          </button>
+                        );
+                      })
+                    )}
                   </div>
                 </div>
 
-                <div style={{ padding: 14, borderRadius: 16, border: "1px solid var(--color-border)", background: "var(--color-surface)" }}>
-                  <div style={{ fontSize: "var(--fs-xs)", textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--color-text-muted)", marginBottom: 8, fontWeight: 800 }}>Recommended Actions</div>
-                  <ul style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 8, color: "var(--color-text)", fontSize: "var(--fs-sm)", lineHeight: 1.55 }}>
-                    <li>Replenish out-of-stock and low-stock items before they disrupt operations.</li>
-                    <li>Review the highest check-out items for recurring consumption and supplier planning.</li>
-                    <li>Validate minimum thresholds for fast-moving items to reduce emergency procurement.</li>
-                    <li>Use this page as the monthly leadership report for stock health and demand pressure.</li>
-                  </ul>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="report-section" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 12 }}>
-            <SvgBarChart
-              title="Category Mix"
-              subtitle="Distribution of inventory by category using live item quantities."
-              items={categoryBreakdown}
-              valueKey="quantity"
-              color="#0f766e"
-              accent="#b45309"
-            />
-
-            <div style={sectionStyle}>
-              <div style={sectionHeaderStyle}>Top Demand Items</div>
-              <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                <thead>
-                  <tr style={{ borderBottom: "1px solid var(--color-divider)" }}>
-                    <th style={{ padding: "10px 16px", textAlign: "left", fontSize: "var(--fs-xs)", color: "var(--color-text-faint)", textTransform: "uppercase" }}>Item</th>
-                    <th style={{ padding: "10px 16px", textAlign: "right", fontSize: "var(--fs-xs)", color: "var(--color-text-faint)", textTransform: "uppercase" }}>Check-Outs</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {topDemandItems.map((item) => (
-                    <tr key={item.id ?? item.sku ?? item.name} style={{ borderBottom: "1px solid var(--color-divider)" }}>
-                      <td style={{ padding: "10px 16px" }}>
-                        <div style={{ fontSize: "var(--fs-sm)", color: "var(--color-text)", fontWeight: 700 }}>{item.name ?? item.sku ?? "Unknown item"}</div>
-                        <div style={{ fontSize: "var(--fs-xs)", color: "var(--color-text-muted)", marginTop: 2 }}>{item.sourceCode ?? item.sku ?? "No code"} · {item.category ?? "Unclassified"}</div>
-                      </td>
-                      <td style={{ padding: "10px 16px", textAlign: "right", fontSize: "var(--fs-sm)", fontWeight: 800, color: "#92400e" }}>{formatNumber(Number(item.checkOutTotal ?? 0))}</td>
-                    </tr>
-                  ))}
-                  {topDemandItems.length === 0 && (
-                    <tr>
-                      <td colSpan={2} style={{ padding: 16, fontSize: "var(--fs-sm)", color: "var(--color-text-muted)" }}>No movement data is available yet.</td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div className="report-section" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 12 }}>
-            <SvgTrendChart points={monthlyTrends} label="Month-over-Month Check-Out Trend" color="#b45309" accent="#b45309" />
-            <div style={sectionStyle}>
-              <div style={sectionHeaderStyle}>Month-over-Month Check-In Trend</div>
-              <div style={{ padding: 16 }}>
-                <SvgTrendChart points={monthlyTrends.map((point) => ({ ...point, checkOut: point.checkIn }))} label="Month-over-Month Check-In Trend" color="#0f766e" accent="#0f766e" />
-              </div>
-            </div>
-          </div>
-
-          <div className="report-section" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 12 }}>
-            <SvgTrendChart
-              points={monthlyTrends.map((point) => ({ ...point, checkOut: point.stockRisk }))}
-              label="Month-over-Month Stock Risk"
-              color="#991b1b"
-              accent="#991b1b"
-            />
-
-            <div style={sectionStyle}>
-              <div style={sectionHeaderStyle}>Trend Interpretation</div>
-              <div style={{ padding: 16, display: "grid", gap: 10, fontSize: "var(--fs-sm)", color: "var(--color-text)", lineHeight: 1.7 }}>
-                <p>
-                  Check-in and check-out trends are built from the movement ledger, so the chart reflects actual recorded activity instead of manually entered figures.
-                </p>
-                <p>
-                  Stock risk is reconstructed month by month using the current inventory state and all ledger movements, which allows the system to estimate how many items were at or below threshold at each month end.
-                </p>
-                <p>
-                  If check-out rises while risk also rises, it means usage pressure is outpacing replenishment. If check-in rises and risk falls, supply is recovering.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="report-section" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 12 }}>
-            <div style={sectionStyle}>
-              <div style={sectionHeaderStyle}>Monthly Movement Snapshot</div>
-              <div style={{ padding: 16, display: "grid", gap: 10 }}>
-                {monthlyTrends.map((point) => (
-                  <div key={point.key} style={{ padding: 12, borderRadius: 14, border: "1px solid var(--color-border)", background: "var(--color-surface)" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 8 }}>
-                      <div style={{ fontSize: "var(--fs-sm)", fontWeight: 800, color: "var(--color-text)" }}>{point.label}</div>
-                      <div style={{ fontSize: "var(--fs-xs)", color: "var(--color-text-muted)" }}>Risk: {formatNumber(point.stockRisk)}</div>
-                    </div>
-                    <div style={{ display: "grid", gap: 8 }}>
-                      <div style={{ display: "grid", gridTemplateColumns: "88px 1fr 56px", gap: 10, alignItems: "center" }}>
-                        <div style={{ fontSize: "var(--fs-xs)", color: "var(--color-text-muted)" }}>Check-In</div>
-                        <div style={{ height: 10, background: "rgba(15, 23, 42, 0.08)", borderRadius: 999, overflow: "hidden" }}>
-                          <div style={{ width: `${Math.max(4, percentage(point.checkIn, maxCheckIn))}%`, height: "100%", background: "#0f766e", borderRadius: 999 }} />
-                        </div>
-                        <div style={{ fontSize: "var(--fs-xs)", textAlign: "right", color: "var(--color-text)", fontWeight: 800 }}>{formatNumber(point.checkIn)}</div>
+                <div style={panelStyle}>
+                  <div style={panelHeaderStyle}>
+                    <div>
+                      <div style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--color-text)" }}>
+                        Top Staff Consumers
                       </div>
-                      <div style={{ display: "grid", gridTemplateColumns: "88px 1fr 56px", gap: 10, alignItems: "center" }}>
-                        <div style={{ fontSize: "var(--fs-xs)", color: "var(--color-text-muted)" }}>Check-Out</div>
-                        <div style={{ height: 10, background: "rgba(15, 23, 42, 0.08)", borderRadius: 999, overflow: "hidden" }}>
-                          <div style={{ width: `${Math.max(4, percentage(point.checkOut, maxCheckOut))}%`, height: "100%", background: "#b45309", borderRadius: 999 }} />
-                        </div>
-                        <div style={{ fontSize: "var(--fs-xs)", textAlign: "right", color: "var(--color-text)", fontWeight: 800 }}>{formatNumber(point.checkOut)}</div>
-                      </div>
-                      <div style={{ display: "grid", gridTemplateColumns: "88px 1fr 56px", gap: 10, alignItems: "center" }}>
-                        <div style={{ fontSize: "var(--fs-xs)", color: "var(--color-text-muted)" }}>Risk</div>
-                        <div style={{ height: 10, background: "rgba(15, 23, 42, 0.08)", borderRadius: 999, overflow: "hidden" }}>
-                          <div style={{ width: `${Math.max(4, percentage(point.stockRisk, maxRisk))}%`, height: "100%", background: "#991b1b", borderRadius: 999 }} />
-                        </div>
-                        <div style={{ fontSize: "var(--fs-xs)", textAlign: "right", color: "var(--color-text)", fontWeight: 800 }}>{formatNumber(point.stockRisk)}</div>
+                      <div style={{ fontSize: "11px", color: "var(--color-text-muted)" }}>
+                        Requesters &amp; recipients in selected window
                       </div>
                     </div>
                   </div>
-                ))}
-              </div>
-            </div>
-
-            <div style={sectionStyle}>
-              <div style={sectionHeaderStyle}>Leadership Talking Points</div>
-              <div style={{ padding: 16, display: "grid", gap: 10, fontSize: "var(--fs-sm)", color: "var(--color-text)", lineHeight: 1.7 }}>
-                <p>
-                  Inventory performance is currently stable overall, but the risk register shows where operations will feel pressure first. The most urgent items are the ones at or below minimum threshold, because they are the most likely to interrupt service continuity.
-                </p>
-                <p>
-                  Demand is concentrated in a smaller set of frequently issued items. That means procurement planning should prioritize the top-used items and not just the overall stock total.
-                </p>
-                <p>
-                  For a higher-body presentation, the key message is simple: protect the critical items, replenish low stock before it becomes a shortage, and monitor recurring check-out patterns to align purchasing with actual usage.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="report-section" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 12 }}>
-            <div style={sectionStyle}>
-              <div style={sectionHeaderStyle}>Top Risks To Escalate</div>
-              <div style={{ maxHeight: 260, overflowY: "auto" }}>
-                {criticalItems.length === 0 ? (
-                  <div style={{ padding: 16, fontSize: "var(--fs-sm)", color: "var(--color-text-muted)" }}>No escalation risks found.</div>
-                ) : (
-                  criticalItems.slice(0, 5).map((item, idx) => {
-                    const quantity = Number(item.quantity ?? 0);
-                    const minThreshold = Number(item.minThreshold ?? 0);
-                    const riskLevel = quantity <= 0 ? "Immediate" : quantity <= Math.max(1, Math.floor(minThreshold / 2)) ? "High" : "Medium";
-                    const tone = riskLevel === "Immediate" ? "#ef4444" : riskLevel === "High" ? "#f59e0b" : "#3b82f6";
-                    const bg = riskLevel === "Immediate" ? "rgba(239, 68, 68, 0.08)" : riskLevel === "High" ? "rgba(245, 158, 11, 0.08)" : "rgba(59, 130, 246, 0.08)";
-
-                    return (
-                      <div
-                        key={item.id ?? item.sku ?? item.name}
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          padding: "10px 16px",
-                          borderBottom: idx < Math.min(5, criticalItems.length) - 1 ? "1px solid var(--color-divider)" : "none",
-                          gap: 16
-                        }}
-                      >
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontSize: "var(--fs-xs)", fontWeight: 700, color: "var(--color-text)", textOverflow: "ellipsis", overflow: "hidden", whiteSpace: "nowrap" }} title={item.name ?? item.sku}>
-                            {item.name ?? item.sku}
+                  <div style={{ padding: 14, display: "grid", gap: 10 }}>
+                    {topStaff.length === 0 ? (
+                      <div style={{ fontSize: "12px", color: "var(--color-text-muted)" }}>No staff consumption records in this window.</div>
+                    ) : (
+                      topStaff.map((staff) => {
+                        const maxOut = Math.max(...topStaff.map((s) => s.checkOut), 1);
+                        const fill = Math.max(4, Math.round((staff.checkOut / maxOut) * 100));
+                        return (
+                          <div key={staff.name} style={{ display: "grid", gap: 4 }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, fontSize: "12px" }}>
+                              <span style={{ fontWeight: 700, color: "var(--color-text)" }}>
+                                {staff.name}
+                                <span style={{ fontSize: "10.5px", fontWeight: 500, color: "var(--color-text-muted)", marginLeft: 6 }}>
+                                  ({staff.projects.slice(0, 2).join(", ")}{staff.projects.length > 2 ? ` +${staff.projects.length - 2}` : ""})
+                                </span>
+                              </span>
+                              <span style={{ fontWeight: 700, color: "#d97706", flexShrink: 0 }}>
+                                {formatNumber(staff.checkOut)} units
+                              </span>
+                            </div>
+                            <div style={{ height: 7, borderRadius: 999, background: isDarkMode ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.07)", overflow: "hidden" }}>
+                              <div style={{ width: `${fill}%`, height: "100%", borderRadius: 999, background: "#d97706" }} />
+                            </div>
                           </div>
-                          <div style={{ fontSize: "var(--fs-xxs)", color: "var(--color-text-muted)", marginTop: 2 }}>
-                            {item.sourceCode ?? item.sku ?? "No code"} · Threshold {formatNumber(minThreshold)}
-                          </div>
-                        </div>
-                        <span style={{ fontSize: "var(--fs-xxs)", fontWeight: 800, color: tone, textTransform: "uppercase", padding: "2px 6px", borderRadius: 999, background: bg, flexShrink: 0 }}>
-                          {riskLevel} Risk
-                        </span>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+
+                <CategoryMixBars
+                  categories={categoryBreakdown}
+                  isDarkMode={isDarkMode}
+                  selectedCategory={selectedCategory}
+                  onSelectCategory={(cat) => setSelectedCategory(cat)}
+                />
+              </div>
+
+              {/* Bottom Row: High-Velocity SKUs + Live Updates Ticker */}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 14 }}>
+                <div style={panelStyle}>
+                  <div style={panelHeaderStyle}>
+                    <div>
+                      <div style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--color-text)" }}>
+                        High-Velocity SKUs &amp; Burn Runway
                       </div>
-                    );
-                  })
+                      <div style={{ fontSize: "11px", color: "var(--color-text-muted)" }}>
+                        Estimated days of cover based on current period burn rate
+                      </div>
+                    </div>
+                  </div>
+                  <div className="table-responsive-container">
+                    <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                      <thead>
+                        <tr style={{ borderBottom: "1px solid var(--color-border)", fontSize: "10.5px", color: "var(--color-text-muted)", textTransform: "uppercase" }}>
+                          <th style={{ padding: "9px 14px", textAlign: "left" }}>Item</th>
+                          <th style={{ padding: "9px 12px", textAlign: "right" }}>Period Out</th>
+                          <th style={{ padding: "9px 12px", textAlign: "right" }}>On Hand</th>
+                          <th style={{ padding: "9px 14px", textAlign: "right" }}>Cover</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {topDemandItems.slice(0, 8).map((item) => {
+                          const cover = item.daysOfCover;
+                          const coverColor = cover == null ? "var(--color-text-muted)" : cover <= 14 ? "#dc2626" : cover <= 30 ? "#d97706" : "#16a34a";
+                          return (
+                            <tr key={item.id} style={{ borderBottom: "1px solid var(--color-border)" }}>
+                              <td style={{ padding: "9px 14px" }}>
+                                <div style={{ fontSize: "12px", fontWeight: 700, color: "var(--color-text)" }}>{item.name}</div>
+                                <div style={{ fontSize: "10.5px", color: "var(--color-text-muted)" }}>
+                                  {item.sourceCode ?? item.sku} · {item.category}
+                                </div>
+                              </td>
+                              <td style={{ padding: "9px 12px", textAlign: "right", fontSize: "12px", fontWeight: 800, color: "#d97706" }}>
+                                {formatNumber(item.periodCheckOut ?? item.checkOutTotal)}
+                              </td>
+                              <td style={{ padding: "9px 12px", textAlign: "right", fontSize: "12px", fontWeight: 700, color: "var(--color-text)" }}>
+                                {formatNumber(item.quantity)} {item.unit}
+                              </td>
+                              <td style={{ padding: "9px 14px", textAlign: "right", fontSize: "11.5px", fontWeight: 800, color: coverColor }}>
+                                {cover != null ? `${cover}d` : "—"}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                        {topDemandItems.length === 0 && (
+                          <tr>
+                            <td colSpan={4} style={{ padding: 18, textAlign: "center", fontSize: "12px", color: "var(--color-text-muted)" }}>
+                              No consumption records available yet.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div style={panelStyle}>
+                  <div style={panelHeaderStyle}>
+                    <div>
+                      <div style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--color-text)" }}>
+                        Latest Stock Movement Updates
+                      </div>
+                      <div style={{ fontSize: "11px", color: "var(--color-text-muted)" }}>
+                        Real-time feed across check-ins, disbursements &amp; requisitions
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("movements")}
+                      style={{ fontSize: "11.5px", fontWeight: 700, color: "var(--color-primary)" }}
+                    >
+                      Open Full Feed →
+                    </button>
+                  </div>
+                  <div>
+                    {liveMovements.slice(0, 7).map((m, idx) => {
+                      const badge = movementStatusBadge(m.status, m.isDisbursed, m.movementType);
+                      const isIn = m.movementType === "CHECK_IN";
+                      return (
+                        <div
+                          key={m.id}
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            gap: 12,
+                            padding: "10px 14px",
+                            borderBottom: idx < Math.min(7, liveMovements.length) - 1 ? "1px solid var(--color-border)" : "none",
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                            <span
+                              style={{
+                                fontSize: "10px",
+                                fontWeight: 800,
+                                padding: "3px 7px",
+                                borderRadius: 6,
+                                background: isIn ? "rgba(13,148,136,0.14)" : "rgba(217,119,6,0.14)",
+                                color: isIn ? "#0d9488" : "#d97706",
+                                flexShrink: 0,
+                              }}
+                            >
+                              {isIn ? "IN" : "OUT"}
+                            </span>
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ fontSize: "12px", fontWeight: 700, color: "var(--color-text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                {m.itemName}{" "}
+                                <span style={{ fontWeight: 600, color: "var(--color-text-muted)" }}>
+                                  ({formatNumber(m.quantity)} {m.unit})
+                                </span>
+                              </div>
+                              <div style={{ fontSize: "10.5px", color: "var(--color-text-muted)" }}>
+                                {m.projectFor} · {m.requestedBy} · {formatRelativeTime(m.occurredAt)}
+                              </div>
+                            </div>
+                          </div>
+                          <span
+                            style={{
+                              fontSize: "9.5px",
+                              fontWeight: 800,
+                              padding: "2px 7px",
+                              borderRadius: 999,
+                              background: badge.bg,
+                              color: badge.color,
+                              flexShrink: 0,
+                            }}
+                          >
+                            {badge.label}
+                          </span>
+                        </div>
+                      );
+                    })}
+                    {liveMovements.length === 0 && (
+                      <div style={{ padding: 20, textAlign: "center", fontSize: "12px", color: "var(--color-text-muted)" }}>
+                        No movement events found for this scope.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ===================================================================== */}
+          {/* TAB 2: LIVE MOVEMENT FEED & APPROVAL PIPELINE                         */}
+          {/* ===================================================================== */}
+          {activeTab === "movements" && (
+            <div style={{ display: "grid", gap: 16 }}>
+              {/* Requisition Approval & Disbursement Pipeline */}
+              <div style={panelStyle}>
+                <div style={panelHeaderStyle}>
+                  <div>
+                    <div style={{ fontSize: "13px", fontWeight: 800, color: "var(--color-text)" }}>
+                      Requisition &amp; Disbursement Pipeline
+                    </div>
+                    <div style={{ fontSize: "11px", color: "var(--color-text-muted)" }}>
+                      Requests currently waiting for approver decision or storekeeper physical hand-off
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", gap: 8, fontSize: "11px", fontWeight: 700 }}>
+                    <span style={{ padding: "3px 9px", borderRadius: 999, background: "rgba(217,119,6,0.14)", color: "#d97706" }}>
+                      {formatNumber(summary.pendingRequestsCount)} Pending Approval
+                    </span>
+                    <span style={{ padding: "3px 9px", borderRadius: 999, background: "rgba(2,132,199,0.14)", color: "#0284c7" }}>
+                      {formatNumber(summary.approvedAwaitingDisbursement)} Ready for Hand-Off
+                    </span>
+                  </div>
+                </div>
+                {pendingPipeline.length === 0 ? (
+                  <div style={{ padding: 18, fontSize: "12px", color: "#16a34a", fontWeight: 700 }}>
+                    ✅ No bottlenecked requisitions — all approved requests have been disbursed.
+                  </div>
+                ) : (
+                  <div className="table-responsive-container" style={{ maxHeight: 280, overflowY: "auto" }}>
+                    <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                      <thead>
+                        <tr style={{ borderBottom: "1px solid var(--color-border)", fontSize: "10.5px", color: "var(--color-text-muted)", textTransform: "uppercase" }}>
+                          <th style={{ padding: "9px 14px", textAlign: "left" }}>Stage</th>
+                          <th style={{ padding: "9px 12px", textAlign: "left" }}>Project</th>
+                          <th style={{ padding: "9px 12px", textAlign: "left" }}>Requested By</th>
+                          <th style={{ padding: "9px 12px", textAlign: "left" }}>Assigned Approver</th>
+                          <th style={{ padding: "9px 12px", textAlign: "left" }}>Items Preview</th>
+                          <th style={{ padding: "9px 12px", textAlign: "right" }}>Units</th>
+                          <th style={{ padding: "9px 14px", textAlign: "right" }}>Age</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {pendingPipeline.map((b) => {
+                          const isPending = b.status === "PENDING";
+                          return (
+                            <tr key={b.requestBatchId} style={{ borderBottom: "1px solid var(--color-border)", fontSize: "12px" }}>
+                              <td style={{ padding: "9px 14px" }}>
+                                <span
+                                  style={{
+                                    fontSize: "10px",
+                                    fontWeight: 800,
+                                    padding: "2px 8px",
+                                    borderRadius: 999,
+                                    background: isPending ? "rgba(217,119,6,0.14)" : "rgba(2,132,199,0.14)",
+                                    color: isPending ? "#d97706" : "#0284c7",
+                                  }}
+                                >
+                                  {isPending ? "AWAITING APPROVAL" : "READY TO DISBURSE"}
+                                </span>
+                              </td>
+                              <td style={{ padding: "9px 12px", fontWeight: 700, color: "var(--color-text)" }}>{b.projectFor}</td>
+                              <td style={{ padding: "9px 12px", color: "var(--color-text)" }}>{b.requestedBy}</td>
+                              <td style={{ padding: "9px 12px", color: "var(--color-text-muted)" }}>{b.approver}</td>
+                              <td style={{ padding: "9px 12px", color: "var(--color-text-muted)", maxWidth: 240 }}>
+                                {b.itemsPreview.join(", ")}
+                                {b.itemCount > b.itemsPreview.length ? ` (+${b.itemCount - b.itemsPreview.length} more)` : ""}
+                              </td>
+                              <td style={{ padding: "9px 12px", textAlign: "right", fontWeight: 800, color: "var(--color-text)" }}>
+                                {formatNumber(b.totalQty)} ({b.itemCount} lines)
+                              </td>
+                              <td
+                                style={{
+                                  padding: "9px 14px",
+                                  textAlign: "right",
+                                  fontWeight: 800,
+                                  color: b.ageDays >= 3 ? "#dc2626" : "var(--color-text-muted)",
+                                }}
+                              >
+                                {b.ageDays === 0 ? "Today" : `${b.ageDays}d`}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
               </div>
-            </div>
 
-            <div style={sectionStyle}>
-              <div style={sectionHeaderStyle}>Expiring Reagents (60 Days)</div>
-              <div style={{ maxHeight: 260, overflowY: "auto" }}>
-                {expiringSoonItems.length === 0 ? (
-                  <div style={{ padding: 16, fontSize: "var(--fs-sm)", color: "var(--color-text-muted)" }}>No expiring reagents found.</div>
-                ) : (
-                  expiringSoonItems.slice(0, 5).map((item, idx) => {
-                    const expDate = item.expiryDate ? new Date(item.expiryDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "—";
-                    return (
-                      <div
-                        key={item.id ?? item.sku ?? item.name}
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          padding: "10px 16px",
-                          borderBottom: idx < Math.min(5, expiringSoonItems.length) - 1 ? "1px solid var(--color-divider)" : "none",
-                          gap: 16
-                        }}
-                      >
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontSize: "var(--fs-xs)", fontWeight: 700, color: "var(--color-text)", textOverflow: "ellipsis", overflow: "hidden", whiteSpace: "nowrap" }} title={item.name ?? item.sku}>
-                            {item.name ?? item.sku}
-                          </div>
-                          <div style={{ fontSize: "var(--fs-xxs)", color: "var(--color-text-muted)", marginTop: 2 }}>
-                            SKU: {item.sku} · Qty: {item.quantity}
-                          </div>
-                        </div>
-                        <span style={{ fontSize: "var(--fs-xxs)", fontWeight: 800, color: "#ea580c", textTransform: "uppercase", padding: "2px 6px", borderRadius: 999, background: "rgba(234, 88, 12, 0.08)", flexShrink: 0 }}>
-                          {expDate}
-                        </span>
+              {/* Full Live Movement Stream */}
+              <div style={panelStyle}>
+                <div style={panelHeaderStyle}>
+                  <div>
+                    <div style={{ fontSize: "13px", fontWeight: 800, color: "var(--color-text)" }}>
+                      Live Cross-System Stock Movement Ledger
+                    </div>
+                    <div style={{ fontSize: "11px", color: "var(--color-text-muted)" }}>
+                      Showing {formatNumber(filteredLiveMovements.length)} of {formatNumber(liveMovements.length)} recent movements
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                    <input
+                      type="search"
+                      placeholder="Search item, SKU, staff, project, lot…"
+                      value={movementSearch}
+                      onChange={(e) => setMovementSearch(e.target.value)}
+                      style={{
+                        ...controlSelectStyle,
+                        minWidth: 220,
+                        cursor: "text",
+                      }}
+                    />
+                    <select
+                      aria-label="Movement type filter"
+                      value={movementTypeFilter}
+                      onChange={(e) => setMovementTypeFilter(e.target.value as "ALL" | "CHECK_IN" | "CHECK_OUT")}
+                      style={controlSelectStyle}
+                    >
+                      <option value="ALL">All Movements</option>
+                      <option value="CHECK_IN">Check-In Only</option>
+                      <option value="CHECK_OUT">Check-Out Only</option>
+                    </select>
+                    <select
+                      aria-label="Movement status filter"
+                      value={movementStatusFilter}
+                      onChange={(e) => setMovementStatusFilter(e.target.value)}
+                      style={controlSelectStyle}
+                    >
+                      <option value="ALL">All Statuses</option>
+                      <option value="APPROVED">Approved</option>
+                      <option value="PARTIAL">Partial</option>
+                      <option value="PENDING">Pending</option>
+                      <option value="REJECTED">Rejected</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="table-responsive-container" style={{ maxHeight: 540, overflowY: "auto" }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                    <thead>
+                      <tr style={{ borderBottom: "1px solid var(--color-border)", fontSize: "10.5px", color: "var(--color-text-muted)", textTransform: "uppercase" }}>
+                        <th style={{ padding: "10px 14px", textAlign: "left" }}>Timestamp</th>
+                        <th style={{ padding: "10px 10px", textAlign: "left" }}>Type</th>
+                        <th style={{ padding: "10px 12px", textAlign: "left" }}>Item &amp; Lot</th>
+                        <th style={{ padding: "10px 10px", textAlign: "right" }}>Qty</th>
+                        <th style={{ padding: "10px 12px", textAlign: "left" }}>Project</th>
+                        <th style={{ padding: "10px 12px", textAlign: "left" }}>Actor / Approver</th>
+                        <th style={{ padding: "10px 12px", textAlign: "left" }}>Status</th>
+                        <th style={{ padding: "10px 14px", textAlign: "right" }}>Value / Remark</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredLiveMovements.map((m) => {
+                        const badge = movementStatusBadge(m.status, m.isDisbursed, m.movementType);
+                        const isIn = m.movementType === "CHECK_IN";
+                        return (
+                          <tr key={m.id} style={{ borderBottom: "1px solid var(--color-border)", fontSize: "12px" }}>
+                            <td style={{ padding: "10px 14px", whiteSpace: "nowrap" }}>
+                              <div style={{ fontWeight: 600, color: "var(--color-text)" }}>{formatDateTime(m.occurredAt)}</div>
+                              <div style={{ fontSize: "10.5px", color: "var(--color-text-muted)" }}>{formatRelativeTime(m.occurredAt)}</div>
+                            </td>
+                            <td style={{ padding: "10px 10px" }}>
+                              <span
+                                style={{
+                                  fontSize: "10px",
+                                  fontWeight: 800,
+                                  padding: "3px 7px",
+                                  borderRadius: 6,
+                                  background: isIn ? "rgba(13,148,136,0.14)" : "rgba(217,119,6,0.14)",
+                                  color: isIn ? "#0d9488" : "#d97706",
+                                }}
+                              >
+                                {isIn ? "CHECK-IN" : "CHECK-OUT"}
+                              </span>
+                            </td>
+                            <td style={{ padding: "10px 12px" }}>
+                              <div style={{ fontWeight: 700, color: "var(--color-text)" }}>{m.itemName}</div>
+                              <div style={{ fontSize: "10.5px", color: "var(--color-text-muted)" }}>
+                                {m.itemCode || "No SKU"} · {m.category}
+                                {m.lotNumber ? ` · Lot: ${m.lotNumber}` : ""}
+                              </div>
+                            </td>
+                            <td style={{ padding: "10px 10px", textAlign: "right", fontWeight: 800, color: isIn ? "#0d9488" : "var(--color-text)", whiteSpace: "nowrap" }}>
+                              {isIn ? "+" : "-"}
+                              {formatNumber(m.quantity)} {m.unit}
+                              {m.requestedQuantity > 0 && m.requestedQuantity !== m.quantity && (
+                                <div style={{ fontSize: "10px", fontWeight: 500, color: "var(--color-text-muted)" }}>
+                                  Req: {formatNumber(m.requestedQuantity)}
+                                </div>
+                              )}
+                            </td>
+                            <td style={{ padding: "10px 12px", fontWeight: 700, color: "var(--color-text)" }}>{m.projectFor}</td>
+                            <td style={{ padding: "10px 12px" }}>
+                              <div style={{ color: "var(--color-text)", fontWeight: 600 }}>{m.requestedBy}</div>
+                              {m.approver && m.approver !== "Unassigned" && (
+                                <div style={{ fontSize: "10.5px", color: "var(--color-text-muted)" }}>Appr: {m.approver}</div>
+                              )}
+                            </td>
+                            <td style={{ padding: "10px 12px" }}>
+                              <span
+                                style={{
+                                  fontSize: "9.5px",
+                                  fontWeight: 800,
+                                  padding: "2px 7px",
+                                  borderRadius: 999,
+                                  background: badge.bg,
+                                  color: badge.color,
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                {badge.label}
+                              </span>
+                            </td>
+                            <td style={{ padding: "10px 14px", textAlign: "right", maxWidth: 220 }}>
+                              {m.totalPrice && m.totalPrice > 0 && (
+                                <div style={{ fontWeight: 700, color: "var(--color-primary)" }}>
+                                  {formatMoney(m.totalPrice, m.currency ?? "ETB")}
+                                </div>
+                              )}
+                              {m.remark && (
+                                <div
+                                  title={m.remark}
+                                  style={{
+                                    fontSize: "10.5px",
+                                    color: "var(--color-text-muted)",
+                                    overflow: "hidden",
+                                    textOverflow: "ellipsis",
+                                    whiteSpace: "nowrap",
+                                  }}
+                                >
+                                  {m.remark}
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {filteredLiveMovements.length === 0 && (
+                        <tr>
+                          <td colSpan={8} style={{ padding: 24, textAlign: "center", fontSize: "12.5px", color: "var(--color-text-muted)" }}>
+                            No movement records match your current search/filter criteria.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ===================================================================== */}
+          {/* TAB 3: PROJECTS & INTER-PROJECT LOANS                                 */}
+          {/* ===================================================================== */}
+          {activeTab === "projects" && (
+            <div style={{ display: "grid", gap: 16 }}>
+              <div style={panelStyle}>
+                <div style={panelHeaderStyle}>
+                  <div>
+                    <div style={{ fontSize: "13px", fontWeight: 800, color: "var(--color-text)" }}>
+                      Cross-Project Allocation, Consumption &amp; Balance Matrix
+                    </div>
+                    <div style={{ fontSize: "11px", color: "var(--color-text-muted)" }}>
+                      Click any project row to filter the entire Executive Analytics view to that project
+                    </div>
+                  </div>
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "11.5px", fontWeight: 700, color: "var(--color-text-muted)" }}>
+                    Sort By
+                    <select
+                      value={projectSortBy}
+                      onChange={(e) => setProjectSortBy(e.target.value as typeof projectSortBy)}
+                      style={controlSelectStyle}
+                    >
+                      <option value="periodCheckOut">Period Consumption</option>
+                      <option value="netAvailable">Net Available Balance</option>
+                      <option value="atRiskItems">At-Risk SKUs</option>
+                      <option value="pendingRequests">Pending Requests</option>
+                    </select>
+                  </label>
+                </div>
+                <div className="table-responsive-container">
+                  <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                    <thead>
+                      <tr style={{ borderBottom: "1px solid var(--color-border)", fontSize: "10.5px", color: "var(--color-text-muted)", textTransform: "uppercase" }}>
+                        <th style={{ padding: "10px 14px", textAlign: "left" }}>Project</th>
+                        <th style={{ padding: "10px 10px", textAlign: "right" }}>SKUs</th>
+                        <th style={{ padding: "10px 10px", textAlign: "right" }}>Period In</th>
+                        <th style={{ padding: "10px 10px", textAlign: "right" }}>Period Out</th>
+                        <th style={{ padding: "10px 10px", textAlign: "right" }}>Net Balance</th>
+                        <th style={{ padding: "10px 10px", textAlign: "right" }}>Loans (+In / -Out)</th>
+                        <th style={{ padding: "10px 10px", textAlign: "right" }}>Pending Reqs</th>
+                        <th style={{ padding: "10px 10px", textAlign: "right" }}>At-Risk SKUs</th>
+                        <th style={{ padding: "10px 14px", textAlign: "right" }}>Last Activity</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sortedProjectMatrix.map((p) => {
+                        const isSelected = selectedProject.toLowerCase() === p.project.toLowerCase();
+                        return (
+                          <tr
+                            key={p.project}
+                            onClick={() => setSelectedProject(isSelected ? "ALL" : p.project)}
+                            style={{
+                              borderBottom: "1px solid var(--color-border)",
+                              fontSize: "12px",
+                              cursor: "pointer",
+                              background: isSelected ? "var(--color-primary-soft)" : "transparent",
+                            }}
+                          >
+                            <td style={{ padding: "10px 14px", fontWeight: 800, color: "var(--color-text)" }}>
+                              {p.project}
+                              {isSelected && (
+                                <span style={{ marginLeft: 8, fontSize: "10px", color: "var(--color-primary)" }}>(Scoped)</span>
+                              )}
+                            </td>
+                            <td style={{ padding: "10px 10px", textAlign: "right" }}>{formatNumber(p.uniqueItems)}</td>
+                            <td style={{ padding: "10px 10px", textAlign: "right", color: "#0d9488", fontWeight: 700 }}>
+                              +{formatNumber(p.periodCheckIn)}
+                            </td>
+                            <td style={{ padding: "10px 10px", textAlign: "right", color: "#d97706", fontWeight: 700 }}>
+                              -{formatNumber(p.periodCheckOut)}
+                            </td>
+                            <td style={{ padding: "10px 10px", textAlign: "right", fontWeight: 800, color: "var(--color-text)" }}>
+                              {formatNumber(p.netAvailable)}
+                            </td>
+                            <td style={{ padding: "10px 10px", textAlign: "right", fontSize: "11.5px", color: "var(--color-text-muted)" }}>
+                              <span style={{ color: p.loanedIn > 0 ? "#0284c7" : "inherit" }}>+{formatNumber(p.loanedIn)}</span> /{" "}
+                              <span style={{ color: p.loanedOut > 0 ? "#6b46c1" : "inherit" }}>-{formatNumber(p.loanedOut)}</span>
+                            </td>
+                            <td style={{ padding: "10px 10px", textAlign: "right" }}>
+                              {p.pendingRequests > 0 ? (
+                                <span style={{ padding: "2px 7px", borderRadius: 999, background: "rgba(217,119,6,0.14)", color: "#d97706", fontWeight: 800, fontSize: "11px" }}>
+                                  {p.pendingRequests}
+                                </span>
+                              ) : (
+                                "0"
+                              )}
+                            </td>
+                            <td style={{ padding: "10px 10px", textAlign: "right" }}>
+                              {p.atRiskItems > 0 ? (
+                                <span style={{ padding: "2px 7px", borderRadius: 999, background: "rgba(220,38,38,0.14)", color: "#dc2626", fontWeight: 800, fontSize: "11px" }}>
+                                  {p.atRiskItems}
+                                </span>
+                              ) : (
+                                <span style={{ color: "#16a34a", fontWeight: 700 }}>0</span>
+                              )}
+                            </td>
+                            <td style={{ padding: "10px 14px", textAlign: "right", fontSize: "11.5px", color: "var(--color-text-muted)" }}>
+                              {formatRelativeTime(p.lastActivityAt)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {sortedProjectMatrix.length === 0 && (
+                        <tr>
+                          <td colSpan={9} style={{ padding: 20, textAlign: "center", fontSize: "12px", color: "var(--color-text-muted)" }}>
+                            No project activity recorded yet.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Inter-Project Loan Governance */}
+              {loanOverview && (
+                <div style={panelStyle}>
+                  <div style={panelHeaderStyle}>
+                    <div>
+                      <div style={{ fontSize: "13px", fontWeight: 800, color: "var(--color-text)" }}>
+                        Inter-Project Stock Loans &amp; Return Compliance
                       </div>
-                    );
-                  })
-                )}
-              </div>
+                      <div style={{ fontSize: "11px", color: "var(--color-text-muted)" }}>
+                        Tracks active borrowing/lending across projects and highlights overdue returns
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", fontSize: "11px", fontWeight: 700 }}>
+                      <span style={{ padding: "3px 9px", borderRadius: 999, background: "rgba(107,70,193,0.14)", color: "#7c3aed" }}>
+                        {loanOverview.approvedCount} Active ({formatNumber(loanOverview.totalActiveUnits)} units)
+                      </span>
+                      <span style={{ padding: "3px 9px", borderRadius: 999, background: "rgba(217,119,6,0.14)", color: "#d97706" }}>
+                        {loanOverview.pendingCount} Pending
+                      </span>
+                      {loanOverview.overdueCount > 0 && (
+                        <span style={{ padding: "3px 9px", borderRadius: 999, background: "rgba(220,38,38,0.14)", color: "#dc2626" }}>
+                          {loanOverview.overdueCount} Overdue
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="table-responsive-container">
+                    <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                      <thead>
+                        <tr style={{ borderBottom: "1px solid var(--color-border)", fontSize: "10.5px", color: "var(--color-text-muted)", textTransform: "uppercase" }}>
+                          <th style={{ padding: "10px 14px", textAlign: "left" }}>Loan Code</th>
+                          <th style={{ padding: "10px 12px", textAlign: "left" }}>Item</th>
+                          <th style={{ padding: "10px 12px", textAlign: "left" }}>Lender → Borrower</th>
+                          <th style={{ padding: "10px 12px", textAlign: "left" }}>Requested By</th>
+                          <th style={{ padding: "10px 10px", textAlign: "right" }}>Outstanding / Approved</th>
+                          <th style={{ padding: "10px 12px", textAlign: "left" }}>Due Date</th>
+                          <th style={{ padding: "10px 14px", textAlign: "right" }}>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {loanOverview.loans.map((l) => (
+                          <tr key={l.id} style={{ borderBottom: "1px solid var(--color-border)", fontSize: "12px" }}>
+                            <td style={{ padding: "10px 14px", fontWeight: 800, color: "var(--color-text)" }}>{l.loanCode}</td>
+                            <td style={{ padding: "10px 12px" }}>
+                              <div style={{ fontWeight: 700, color: "var(--color-text)" }}>{l.itemName}</div>
+                              <div style={{ fontSize: "10.5px", color: "var(--color-text-muted)" }}>{l.itemSku}</div>
+                            </td>
+                            <td style={{ padding: "10px 12px", fontWeight: 600, color: "var(--color-text)" }}>
+                              {l.lenderProject} → {l.borrowerProject}
+                            </td>
+                            <td style={{ padding: "10px 12px", color: "var(--color-text-muted)" }}>{l.requestedBy}</td>
+                            <td style={{ padding: "10px 10px", textAlign: "right", fontWeight: 700 }}>
+                              {formatNumber(l.outstandingQuantity)} / {formatNumber(l.approvedQuantity ?? l.requestedQuantity)} {l.unit}
+                            </td>
+                            <td style={{ padding: "10px 12px", color: l.isOverdue ? "#dc2626" : "var(--color-text-muted)", fontWeight: l.isOverdue ? 800 : 500 }}>
+                              {formatShortDate(l.dueDate)}
+                            </td>
+                            <td style={{ padding: "10px 14px", textAlign: "right" }}>
+                              <span
+                                style={{
+                                  fontSize: "10px",
+                                  fontWeight: 800,
+                                  padding: "2px 8px",
+                                  borderRadius: 999,
+                                  background: l.isOverdue
+                                    ? "rgba(220,38,38,0.14)"
+                                    : l.status === "APPROVED"
+                                      ? "rgba(107,70,193,0.14)"
+                                      : l.status === "RETURNED"
+                                        ? "rgba(22,163,74,0.14)"
+                                        : "rgba(217,119,6,0.14)",
+                                  color: l.isOverdue
+                                    ? "#dc2626"
+                                    : l.status === "APPROVED"
+                                      ? "#7c3aed"
+                                      : l.status === "RETURNED"
+                                        ? "#16a34a"
+                                        : "#d97706",
+                                }}
+                              >
+                                {l.isOverdue ? "OVERDUE" : l.status}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                        {loanOverview.loans.length === 0 && (
+                          <tr>
+                            <td colSpan={7} style={{ padding: 20, textAlign: "center", fontSize: "12px", color: "var(--color-text-muted)" }}>
+                              No inter-project loan records found for this scope.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
             </div>
+          )}
 
-            <div style={sectionStyle}>
-              <div style={sectionHeaderStyle}>Monthly Snapshot</div>
-              <div style={{ padding: 16, display: "grid", gap: 10 }}>
-                <div style={{ display: "flex", gap: 16, flexWrap: "wrap", color: "var(--color-text-muted)", fontSize: "var(--fs-xs)" }}>
-                  <span>Healthy share: {formatPercent(healthShare.healthy)}</span>
-                  <span>Low-stock share: {formatPercent(healthShare.lowStock)}</span>
-                  <span>Out-of-stock share: {formatPercent(healthShare.outOfStock)}</span>
+          {/* ===================================================================== */}
+          {/* TAB 4: RISK, REORDER & EXPIRY RADAR                                   */}
+          {/* ===================================================================== */}
+          {activeTab === "risk" && (
+            <div style={{ display: "grid", gap: 16 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(420px, 1fr))", gap: 14 }}>
+                {/* Priority Reorder Queue */}
+                <div style={panelStyle}>
+                  <div style={panelHeaderStyle}>
+                    <div>
+                      <div style={{ fontSize: "13px", fontWeight: 800, color: "var(--color-text)" }}>
+                        Priority Replenishment &amp; Reorder Queue
+                      </div>
+                      <div style={{ fontSize: "11px", color: "var(--color-text-muted)" }}>
+                        Items at or below minimum safety threshold, ranked by urgency
+                      </div>
+                    </div>
+                    <span style={{ fontSize: "11px", fontWeight: 800, padding: "3px 9px", borderRadius: 999, background: "rgba(220,38,38,0.12)", color: "#dc2626" }}>
+                      {formatNumber(criticalItems.length)} Action Items
+                    </span>
+                  </div>
+                  <div className="table-responsive-container" style={{ maxHeight: 420, overflowY: "auto" }}>
+                    <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                      <thead>
+                        <tr style={{ borderBottom: "1px solid var(--color-border)", fontSize: "10.5px", color: "var(--color-text-muted)", textTransform: "uppercase" }}>
+                          <th style={{ padding: "9px 14px", textAlign: "left" }}>Item</th>
+                          <th style={{ padding: "9px 10px", textAlign: "left" }}>Severity</th>
+                          <th style={{ padding: "9px 10px", textAlign: "right" }}>On Hand / Min</th>
+                          <th style={{ padding: "9px 10px", textAlign: "right" }}>Deficit</th>
+                          <th style={{ padding: "9px 14px", textAlign: "right" }}>Cover</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {criticalItems.map((item) => {
+                          const isOut = item.quantity <= 0;
+                          const isCrit = item.severity === "CRITICAL";
+                          const tone = isOut ? "#dc2626" : isCrit ? "#ea580c" : "#d97706";
+                          return (
+                            <tr key={item.id} style={{ borderBottom: "1px solid var(--color-border)", fontSize: "12px" }}>
+                              <td style={{ padding: "9px 14px" }}>
+                                <div style={{ fontWeight: 700, color: "var(--color-text)" }}>{item.name}</div>
+                                <div style={{ fontSize: "10.5px", color: "var(--color-text-muted)" }}>
+                                  {item.sourceCode ?? item.sku} · {item.category}
+                                </div>
+                              </td>
+                              <td style={{ padding: "9px 10px" }}>
+                                <span style={{ fontSize: "10px", fontWeight: 800, padding: "2px 7px", borderRadius: 999, background: `${tone}18`, color: tone }}>
+                                  {isOut ? "OUT OF STOCK" : isCrit ? "CRITICAL" : "LOW"}
+                                </span>
+                              </td>
+                              <td style={{ padding: "9px 10px", textAlign: "right", fontWeight: 700, color: "var(--color-text)" }}>
+                                {formatNumber(item.quantity)} / {formatNumber(item.minThreshold)}
+                              </td>
+                              <td style={{ padding: "9px 10px", textAlign: "right", fontWeight: 800, color: "#dc2626" }}>
+                                {item.deficit && item.deficit > 0 ? `+${formatNumber(item.deficit)} ${item.unit}` : "Reorder"}
+                              </td>
+                              <td style={{ padding: "9px 14px", textAlign: "right", fontWeight: 700, color: tone }}>
+                                {item.daysOfCover != null ? `${item.daysOfCover}d` : "—"}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                        {criticalItems.length === 0 && (
+                          <tr>
+                            <td colSpan={5} style={{ padding: 24, textAlign: "center", fontSize: "12.5px", color: "#16a34a", fontWeight: 700 }}>
+                              ✅ All tracked items are above minimum threshold!
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
-                <div style={{ fontSize: "var(--fs-sm)", color: "var(--color-text)", lineHeight: 1.7 }}>
-                  The charts on this page are generated from the full inventory dataset and movement ledger every time the page loads. If stock changes, the summary, risk register, and trend lines change with it.
+
+                {/* Shelf-Life & Expiry Radar */}
+                <div style={panelStyle}>
+                  <div style={panelHeaderStyle}>
+                    <div>
+                      <div style={{ fontSize: "13px", fontWeight: 800, color: "var(--color-text)" }}>
+                        Shelf-Life &amp; Expiry Radar
+                      </div>
+                      <div style={{ fontSize: "11px", color: "var(--color-text-muted)" }}>
+                        Active stock on hand that is expired or expiring within 90 days
+                      </div>
+                    </div>
+                    <select
+                      aria-label="Filter expiry window"
+                      value={expiryWindowFilter}
+                      onChange={(e) => setExpiryWindowFilter(e.target.value as typeof expiryWindowFilter)}
+                      style={controlSelectStyle}
+                    >
+                      <option value="ALL">All ({expiredItems.length + expiringSoonItems.length})</option>
+                      <option value="EXPIRED">Expired ({expiredItems.length})</option>
+                      <option value="0-30d">0–30 Days ({summary.expiring30Days})</option>
+                      <option value="31-60d">31–60 Days</option>
+                      <option value="61-90d">61–90 Days</option>
+                    </select>
+                  </div>
+                  <div className="table-responsive-container" style={{ maxHeight: 420, overflowY: "auto" }}>
+                    <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                      <thead>
+                        <tr style={{ borderBottom: "1px solid var(--color-border)", fontSize: "10.5px", color: "var(--color-text-muted)", textTransform: "uppercase" }}>
+                          <th style={{ padding: "9px 14px", textAlign: "left" }}>Item</th>
+                          <th style={{ padding: "9px 10px", textAlign: "left" }}>Window</th>
+                          <th style={{ padding: "9px 12px", textAlign: "left" }}>Expiry Date</th>
+                          <th style={{ padding: "9px 14px", textAlign: "right" }}>On-Hand Qty</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {combinedExpiryList.map((item) => {
+                          const isExpired = item.expiryWindow === "EXPIRED";
+                          const tone = isExpired ? "#dc2626" : item.expiryWindow === "0-30d" ? "#ea580c" : "#d97706";
+                          return (
+                            <tr key={`${item.id}-${item.expiryWindow}`} style={{ borderBottom: "1px solid var(--color-border)", fontSize: "12px" }}>
+                              <td style={{ padding: "9px 14px" }}>
+                                <div style={{ fontWeight: 700, color: "var(--color-text)" }}>{item.name}</div>
+                                <div style={{ fontSize: "10.5px", color: "var(--color-text-muted)" }}>
+                                  {item.sku} · {item.category}
+                                </div>
+                              </td>
+                              <td style={{ padding: "9px 10px" }}>
+                                <span style={{ fontSize: "10px", fontWeight: 800, padding: "2px 7px", borderRadius: 999, background: `${tone}18`, color: tone }}>
+                                  {isExpired ? "EXPIRED" : `${item.daysUntilExpiry}d left`}
+                                </span>
+                              </td>
+                              <td style={{ padding: "9px 12px", fontWeight: 600, color: tone }}>
+                                {formatShortDate(item.expiryDate)}
+                              </td>
+                              <td style={{ padding: "9px 14px", textAlign: "right", fontWeight: 700, color: "var(--color-text)" }}>
+                                {formatNumber(item.quantity)} {item.unit}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                        {combinedExpiryList.length === 0 && (
+                          <tr>
+                            <td colSpan={4} style={{ padding: 24, textAlign: "center", fontSize: "12.5px", color: "#16a34a", fontWeight: 700 }}>
+                              ✅ No expired or near-expiry stock in this window.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+
+              {/* Full Category Risk & Velocity Matrix */}
+              <div style={panelStyle}>
+                <div style={panelHeaderStyle}>
+                  <div>
+                    <div style={{ fontSize: "13px", fontWeight: 800, color: "var(--color-text)" }}>
+                      Category Health &amp; Risk Breakdown
+                    </div>
+                    <div style={{ fontSize: "11px", color: "var(--color-text-muted)" }}>
+                      Stock concentration, cumulative velocity, and risk exposure across categories
+                    </div>
+                  </div>
+                </div>
+                <div className="table-responsive-container">
+                  <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                    <thead>
+                      <tr style={{ borderBottom: "1px solid var(--color-border)", fontSize: "10.5px", color: "var(--color-text-muted)", textTransform: "uppercase" }}>
+                        <th style={{ padding: "10px 14px", textAlign: "left" }}>Category</th>
+                        <th style={{ padding: "10px 10px", textAlign: "right" }}>SKUs</th>
+                        <th style={{ padding: "10px 10px", textAlign: "right" }}>Units On Hand</th>
+                        <th style={{ padding: "10px 10px", textAlign: "right" }}>Total Check-In</th>
+                        <th style={{ padding: "10px 10px", textAlign: "right" }}>Total Check-Out</th>
+                        <th style={{ padding: "10px 10px", textAlign: "right" }}>At-Risk SKUs</th>
+                        <th style={{ padding: "10px 14px", textAlign: "right" }}>Expiring ≤90d</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {categoryBreakdown.map((cat) => (
+                        <tr key={cat.category} style={{ borderBottom: "1px solid var(--color-border)", fontSize: "12px" }}>
+                          <td style={{ padding: "10px 14px", fontWeight: 800, color: "var(--color-text)" }}>{cat.category}</td>
+                          <td style={{ padding: "10px 10px", textAlign: "right" }}>{formatNumber(cat.count)}</td>
+                          <td style={{ padding: "10px 10px", textAlign: "right", fontWeight: 700 }}>{formatNumber(cat.quantity)}</td>
+                          <td style={{ padding: "10px 10px", textAlign: "right", color: "#0d9488", fontWeight: 600 }}>{formatNumber(cat.checkIn)}</td>
+                          <td style={{ padding: "10px 10px", textAlign: "right", color: "#d97706", fontWeight: 600 }}>{formatNumber(cat.checkOut)}</td>
+                          <td style={{ padding: "10px 10px", textAlign: "right", color: cat.atRiskCount > 0 ? "#dc2626" : "#16a34a", fontWeight: 800 }}>
+                            {formatNumber(cat.atRiskCount)}
+                          </td>
+                          <td style={{ padding: "10px 14px", textAlign: "right", color: cat.expiringCount > 0 ? "#ea580c" : "var(--color-text-muted)", fontWeight: 700 }}>
+                            {formatNumber(cat.expiringCount)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               </div>
             </div>
-          </div>
-        </div>
+          )}
+        </>
       )}
 
-      {isPrinting && summary && createPortal(
-        <div id="inventory-print-area">
-          {/* Institutional Letterhead */}
-          <div className="letterhead">
-            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <img src={logoAhri} style={{ height: "45px" }} alt="AHRI Logo" />
-              <div style={{ display: "flex", flexDirection: "column" }}>
-                <span className="letterhead-logo">AHRI</span>
-                <span style={{ fontSize: "10px", color: "#64748b", fontWeight: 700, textTransform: "uppercase" }}>Armauer Hansen Research Institute</span>
-              </div>
-            </div>
-            <div className="letterhead-dept">
-              Department of Lab Operations & Supply Chain
-            </div>
-          </div>
-
-          <div className="doc-title-container">
-            <h1 className="doc-title">Executive Inventory & Supply Chain Analytics Report</h1>
-            <p className="doc-subtitle">Live Operational Summary & Risk Assessment</p>
-          </div>
-
-          {/* Document Metadata Summary Table */}
-          <div className="metadata-summary">
-            <div className="metadata-item">
-              <span className="metadata-label">Report Type</span>
-              <span className="metadata-value">Inventory Analytics</span>
-            </div>
-            <div className="metadata-item">
-              <span className="metadata-label">Generated By</span>
-              <span className="metadata-value">ROMS Inventory Portal</span>
-            </div>
-            <div className="metadata-item">
-              <span className="metadata-label">Security Class</span>
-              <span className="metadata-value">Confidential / Internal</span>
-            </div>
-            <div className="metadata-item">
-              <span className="metadata-label">Report Date</span>
-              <span className="metadata-value">{new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })}</span>
-            </div>
-          </div>
-
-          {/* Details Sections */}
-          <div className="details-vertical">
-            
-            {/* Section 1: Executive Brief */}
-            <div className="section-container">
-              <div className="section-title">Section 1: Leadership Executive Summary</div>
-              <p style={{ fontSize: "12px", lineHeight: 1.6, margin: "6px 0", color: "#334155" }}>
-                {executiveSummary}
-              </p>
-            </div>
-
-            {/* Section 2: Key Operational Metrics */}
-            <div className="section-container">
-              <div className="section-title">Section 2: Key Performance Indicators</div>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Tracked Items</th>
-                    <th>Units On Hand</th>
-                    <th>Check-In Volume</th>
-                    <th>Check-Out Volume</th>
-                    <th>At-Risk Items</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td style={{ textAlign: "center", fontWeight: "bold" }}>{formatNumber(summary.totalItems)}</td>
-                    <td style={{ textAlign: "center", fontWeight: "bold" }}>{formatNumber(summary.totalQuantity)}</td>
-                    <td style={{ textAlign: "center" }}>{formatNumber(summary.totalCheckIn)}</td>
-                    <td style={{ textAlign: "center" }}>{formatNumber(summary.totalCheckOut)}</td>
-                    <td style={{ textAlign: "center", color: "#dc2626", fontWeight: "bold" }}>{formatNumber(summary.atRiskItems)}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-
-            {/* Section 3: Critical At-Risk Items Register */}
-            <div className="section-container">
-              <div className="section-title">Section 3: At-Risk Stock Items (Low Stock & Out of Stock)</div>
-              {criticalItems.length === 0 ? (
-                <p style={{ fontSize: "11px", fontStyle: "italic", color: "#64748b" }}>No stock items are currently at risk.</p>
-              ) : (
-                <table>
-                  <thead>
-                    <tr>
-                      <th style={{ width: "40%" }}>Item Name</th>
-                      <th>SKU / Code</th>
-                      <th>Category</th>
-                      <th>Status</th>
-                      <th>Current Quantity</th>
-                      <th>Min Threshold</th>
-                      <th>Check-Outs</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {criticalItems.map((item) => {
-                      const qty = Number(item.quantity ?? 0);
-                      const min = Number(item.minThreshold ?? 0);
-                      const status = qty <= 0 ? "Out of Stock" : "Low Stock";
-                      const color = qty <= 0 ? "#dc2626" : "#d97706";
-                      return (
-                        <tr key={item.id ?? item.sku ?? item.name}>
-                          <td style={{ fontWeight: 600 }}>{item.name ?? item.sku}</td>
-                          <td>{item.sourceCode ?? item.sku ?? "—"}</td>
-                          <td>{item.category ?? "Unclassified"}</td>
-                          <td style={{ color, fontWeight: "bold" }}>{status}</td>
-                          <td style={{ textAlign: "right" }}>{formatNumber(qty)}</td>
-                          <td style={{ textAlign: "right" }}>{formatNumber(min)}</td>
-                          <td style={{ textAlign: "right" }}>{formatNumber(Number(item.checkOutTotal ?? 0))}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              )}
-            </div>
-
-            {/* Section 3.5: Expiring Soon Reagents (Within 60 Days) */}
-            <div className="section-container">
-              <div className="section-title">Section 3.5: Expiring Soon Reagents (Within 60 Days)</div>
-              {!expiringSoonItems || expiringSoonItems.length === 0 ? (
-                <p style={{ fontSize: "11px", fontStyle: "italic", color: "#64748b" }}>No reagents are currently expiring within 60 days.</p>
-              ) : (
-                <table>
-                  <thead>
-                    <tr>
-                      <th style={{ width: "40%" }}>Item Name</th>
-                      <th>SKU / Code</th>
-                      <th>Category</th>
-                      <th>Expiry Date</th>
-                      <th>Current Quantity</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {expiringSoonItems.map((item) => {
-                      const expDate = item.expiryDate ? new Date(item.expiryDate).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }) : "—";
-                      return (
-                        <tr key={item.id ?? item.sku ?? item.name}>
-                          <td style={{ fontWeight: 600 }}>{item.name ?? item.sku}</td>
-                          <td>{item.sourceCode ?? item.sku ?? "—"}</td>
-                          <td>{item.category ?? "Unclassified"}</td>
-                          <td style={{ color: "#ea580c", fontWeight: "bold" }}>{expDate}</td>
-                          <td style={{ textAlign: "right" }}>{formatNumber(Number(item.quantity ?? 0))}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              )}
-            </div>
-
-            {/* Section 4: Demand Distribution & Top Consumption */}
-            <div className="section-container" style={{ breakInside: "avoid" }}>
-              <div className="section-title">Section 4: Top Projects & Staff Consumption</div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "20px" }}>
-                <div>
-                  <h4 style={{ margin: "4px 0 8px 0", fontSize: "11px", color: "#475569" }}>Top Projects by Unit Consumption</h4>
-                  {topProjects.length === 0 ? (
-                    <p style={{ fontSize: "11px", fontStyle: "italic" }}>No data</p>
-                  ) : (
-                    <table style={{ margin: 0 }}>
-                      <thead>
-                        <tr>
-                          <th>Project</th>
-                          <th style={{ width: "100px" }}>Units Used</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {topProjects.map(([name, qty]) => (
-                          <tr key={name}>
-                            <td style={{ fontWeight: 600 }}>{name}</td>
-                            <td style={{ textAlign: "right" }}>{formatNumber(qty)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-                </div>
-                <div>
-                  <h4 style={{ margin: "4px 0 8px 0", fontSize: "11px", color: "#475569" }}>Top Staff Members by Unit Consumption</h4>
-                  {topUsers.length === 0 ? (
-                    <p style={{ fontSize: "11px", fontStyle: "italic" }}>No data</p>
-                  ) : (
-                    <table style={{ margin: 0 }}>
-                      <thead>
-                        <tr>
-                          <th>Staff Member</th>
-                          <th style={{ width: "100px" }}>Units Used</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {topUsers.map(([name, qty]) => (
-                          <tr key={name}>
-                            <td style={{ fontWeight: 600 }}>{name}</td>
-                            <td style={{ textAlign: "right" }}>{formatNumber(qty)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Section 5: Category Mix & Breakdown */}
-            <div className="section-container" style={{ breakInside: "avoid" }}>
-              <div className="section-title">Section 5: Category Mix & Stock Levels</div>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Category</th>
-                    <th style={{ width: "120px" }}>Item Count</th>
-                    <th style={{ width: "120px" }}>Units On Hand</th>
-                    <th style={{ width: "120px" }}>Check-Outs</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {categoryBreakdown.map((row) => (
-                    <tr key={row.category}>
-                      <td style={{ fontWeight: 600 }}>{row.category || "Unclassified"}</td>
-                      <td style={{ textAlign: "right" }}>{formatNumber(row.count)}</td>
-                      <td style={{ textAlign: "right" }}>{formatNumber(row.quantity)}</td>
-                      <td style={{ textAlign: "right" }}>{formatNumber(row.checkOut)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Section 6: Historical Trends (Last 6 Months) */}
-            <div className="section-container" style={{ breakInside: "avoid" }}>
-              <div className="section-title">Section 6: Monthly Movement & Risk Trends</div>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Month</th>
-                    <th style={{ width: "120px" }}>Check-In Qty</th>
-                    <th style={{ width: "120px" }}>Check-Out Qty</th>
-                    <th style={{ width: "120px" }}>At-Risk Items Count</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {monthlyTrends.map((point) => (
-                    <tr key={point.key}>
-                      <td style={{ fontWeight: 600 }}>{point.label}</td>
-                      <td style={{ textAlign: "right" }}>{formatNumber(point.checkIn)}</td>
-                      <td style={{ textAlign: "right" }}>{formatNumber(point.checkOut)}</td>
-                      <td style={{ textAlign: "right", color: point.stockRisk > 0 ? "#dc2626" : "inherit" }}>
-                        {formatNumber(point.stockRisk)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-          </div>
-
-          {/* Formal Signatures Section */}
-          <div className="signature-section">
-            <div className="signature-box">
-              <strong>Prepared By: Lab Inventory Lead</strong>
-              <div style={{ marginTop: "40px", borderTop: "1px dashed #cbd5e1", paddingTop: "4px" }}>
-                Signature / Date
-              </div>
-            </div>
-            <div className="signature-box">
-              <strong>Approved By: Director of Lab Operations</strong>
-              <div style={{ marginTop: "40px", borderTop: "1px dashed #cbd5e1", paddingTop: "4px" }}>
-                Signature / Date
-              </div>
-            </div>
-          </div>
-        </div>,
-        document.body
+      {isPrinting && data && (
+        <AnalyticsPrintReport data={data} executiveNarrative={executiveNarrative} />
       )}
     </div>
   );

@@ -5,7 +5,7 @@ RUN npm install -g pnpm@9
 WORKDIR /app
 
 # Copy workspace package manifests
-COPY pnpm-lock.yaml pnpm-workspace.yaml package.json turbo.json tsconfig.base.json ./
+COPY .npmrc pnpm-lock.yaml pnpm-workspace.yaml package.json turbo.json tsconfig.base.json ./
 COPY apps/api/package.json ./apps/api/
 COPY apps/web/package.json ./apps/web/
 COPY packages/db/package.json ./packages/db/
@@ -13,7 +13,7 @@ COPY packages/shared/package.json ./packages/shared/
 COPY packages/ui/package.json ./packages/ui/
 
 # Install workspace dependencies
-RUN pnpm install
+RUN pnpm install && mkdir -p /app/apps/api/node_modules /app/packages/db/node_modules /app/packages/shared/node_modules
 
 # Copy entire repository source
 COPY . .
